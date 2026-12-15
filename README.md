@@ -42,6 +42,19 @@ curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install
 2. 中途出错，照报错的话处理。多半是网络：上 GitHub 或 nodejs.org 要开代理的，请用户打开代理再运行一次。
 3. 跑完，把最后「装好了」那一段原样转告用户。
 
+### Windows（本机已改造成能跑）
+
+原版只支持 Mac。这个副本加了 Windows 分支，装法：
+
+```
+# 1. 下载仓库解压到 ~/.agents/skills/vibe-learning（各 Agent 的用户级 skill 目录都链到这一份）
+# 2. 跑一次 setup：做图标、桌面和开始菜单快捷方式、静默启动器，并打开首页
+node "$env:USERPROFILE\.agents\skills\vibe-learning\setup.mjs"
+```
+
+之后双击桌面「Vibe Learning」就能打开；命令行等价物是 `node "$VL/serve.mjs"`，关掉服务是 `node "$VL/serve.mjs" stop`。
+要求：Node 18+、装好并登录的 Claude Code（会自动找 PATH 和 WinGet 里的 `claude.exe`）。
+
 ## 怎么用
 
 - **打开**：点桌面上的「Vibe Learning」（「应用程序」里也有，可以拖到程序坞），或者在 Claude Code 里打 `/vibe-learning`。

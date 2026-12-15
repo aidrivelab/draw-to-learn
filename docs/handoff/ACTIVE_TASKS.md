@@ -1,0 +1,49 @@
+# 🤝 多 Agent 协同动态任务看板与交接本 (ACTIVE_TASKS.md)
+
+> **文档状态**：`现行 📌`
+> **文档编号**：`docs/handoff/ACTIVE_TASKS.md`
+> **所属系统**：Vibe Learning 多 Agent 协同中心
+> **最后修订**：2026-12-15 | 修订 Agent: 豆包（MainAgent）
+
+---
+
+## 一、当前全局运行状态 (Live State)
+
+```text
+[ 当前全局状态 ]: 🟢 IDLE (空闲，可承接新任务)
+[ 当前活动 Agent ]: 无 (None)
+[ 当前锁定任务 ]: 无 (None)
+[ 分支基线 ]: main
+[ 最近构建状态 ]: ✅ Pass（Windows 移植版已实测，见 docs/dev/windows-port.md 第五节）
+[ 单元测试状态 ]: ⚠️ check.mjs / e2e.mjs 仍是 Mac 专用（写死 /Applications 下的 Chrome 路径）
+```
+
+---
+
+## 二、新 Agent 入场操作指南 (开工协议)
+
+1. **物理隔离**：不在主目录施工。先 `bash scripts/new-agent-worktree.sh --task-name "..." --agent-name "..."`（用 Git Bash），之后只在脚本输出的目录里改文件。
+2. **认领任务**：把上面 `[ 当前全局状态 ]` 改成 `🟡 IN_PROGRESS`，填 `[ 当前活动 Agent ]`、`[ 当前锁定任务 ]`。
+3. **先读避坑**：`docs/decisions/` 全部 ADR；平台相关改动只在 `launchBrowser()` / `killTree()` / `claudeCli()` / `setupWindows()` 这几处动。
+4. **收工（DoD）**：`bash scripts/finish-agent-worktree.sh --commit-message "..."` 整体提交 → `bash scripts/verify-committed.sh --verification-command "node check.mjs"` → 在本文件追加交接记录 → 状态改回 `🟢 IDLE` 并提交。
+
+---
+
+## 三、最近交接历史 (Recent Handoffs)
+
+### 📌 2026-12-15 — 豆包（MainAgent）(Windows 移植 + 项目初始化)
+- **交付目标**：把只支持 Mac 的 Vibe Learning 移植到 Windows，并把它接入本机所有 Agent 的用户级 skill；随后克隆到 `D:\Develop\Vibe-Learning` 作为唯一真源，按 project-init 建立治理层。
+- **涉及核心文件**：`serve.mjs`、`setup.mjs`、`SKILL.md`、`README.md`、`win/*`、`AGENTS.md`、`docs/decisions/01-adr-windows-port.md`、`docs/dev/windows-port.md`、`scripts/*`。
+- **验证证据**：服务/页面/API/开题/流式/删除/启动器全部实测通过；真实模型回答待网关或 ARK key。
+- **遗留待办**：见下方 Backlog。
+
+---
+
+## 四、待办任务池 (Backlog)
+
+| 优先级 | 任务主题 | 涉及模块 | 说明 / 触发条件 |
+| :--- | :--- | :--- | :--- |
+| **P0** | 选一个可用回答引擎并实测出完整回答 | `serve.mjs` 的 `startAgent()` | 三条路选一：火山方舟 Anthropic 兼容接口（填 `settings.json` 的 `env`，零代码）；`qodercli` / `qwen` / `agy` 换引擎（要改参数名与流式 JSON 解析）；或起本机 9router 网关 |
+| **P1** | 让 `check.mjs` / `e2e.mjs` 跨平台 | `check.mjs`、`e2e.mjs` | 现在写死 `/Applications/Google Chrome.app/...`，Windows 上跑不了；改成按平台找 Edge/Chrome |
+| **P2** | 加一次真实回答的回归用例 | `check.mjs` | 用一个假 CLI（stream-json 桩）跑通 `/api/ask`，避免每次都要真模型额度 |
+| **P3** | 跟随上游更新 | 全仓 | 上游修 bug 时按 `docs/dev/windows-port.md` 的改动清单重新对齐，别整份覆盖 |

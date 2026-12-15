@@ -73,3 +73,23 @@
 - 要测真实的提问、开题，另起一个服务，用临时的数据目录和端口（`VIBE_LEARNING_HOME=<临时目录> VIBE_LEARNING_PORT=4188 node serve.mjs run`），测完删掉，别动学习者真实的数据。关这个测试服务用 `VIBE_LEARNING_PORT=4188 node serve.mjs stop`，不要用 `pkill -f "serve.mjs run"`：学习者自己的服务也是这条命令，会被一起关掉。
 - 测安装：`VIBE_LEARNING_SOURCE=<本地文件夹> VIBE_LEARNING_DIR=<临时目录>/skill VIBE_LEARNING_HOME=<临时目录>/data VIBE_LEARNING_APP_DIR=<临时目录>/apps VIBE_LEARNING_DESKTOP=<临时目录>/desktop VIBE_LEARNING_NO_OPEN=1 bash install.sh`，不碰真的「应用程序」、桌面和 skill。
 - 在 Claude Code 的 Bash 里测服务时，`curl` 加 `--noproxy '*'`，不然本机请求可能被转给代理。
+
+## Windows 上跑（本仓库已改造）
+
+上游只支持 Mac，本仓库加了 Windows 分支。用法、改动点、实测记录见 `docs/dev/windows-port.md`，决策理由见 `docs/decisions/01-adr-windows-port.md`。要点：
+
+- 打开：双击桌面「Vibe Learning」（生成物在 `~/.vibe-learning/open.vbs`），命令行等价 `node serve.mjs`；关闭 `node serve.mjs stop`。
+- 平台差异只允许出现在三处：`serve.mjs` 的 `launchBrowser()`、`killTree()`、`claudeCli()`，`setup.mjs` 的 `setupWindows()`。新增改动不要往业务逻辑里塞 `process.platform` 判断。
+- 无头截图用 Edge：`"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --screenshot=<文件> --window-size=1440,900 <地址>`。
+- 测服务用独立数据目录和端口，别动学习者真实数据：`$env:VIBE_LEARNING_HOME='<临时目录>'; $env:VIBE_LEARNING_PORT=4188; node serve.mjs run`。
+
+## 多 Agent 协作与验收（治理层）
+
+本节按 project-init 规范落地，与上面的业务规范并行生效。
+
+1. **主目录只协调，施工进 worktree**：开工前 `bash scripts/new-agent-worktree.sh --task-name "..." --agent-name "..."`（Git Bash 执行），只在脚本输出的路径里改文件。
+2. **完工定义（DoD）**：`bash scripts/finish-agent-worktree.sh --commit-message "..."` 用 `git add -A` 整体提交；再 `bash scripts/verify-committed.sh --verification-command "node check.mjs"` 在干净 worktree 里验收。主目录里没提交的文件不算验收证据。
+3. **看板**：任务状态写 `docs/handoff/ACTIVE_TASKS.md`，看板锁不能代替 worktree 隔离。
+4. **文档三态**：每篇文档头写 `> **文档状态**：现行 📌 | 已归档 🗄️ | 已作废 ⛔`，失效内容要么归档要么作废，不留“半对”的现行文档。
+5. **目录**：设计进 `docs/design/`，决策进 `docs/decisions/`，开发手册进 `docs/dev/`，交接进 `docs/handoff/`，临时文件只放 `.temp/`（已 gitignore）。
+6. **汇报**：对用户说清「改哪一处、现在是什么、改成什么、改完什么后果」，不用内部编号糊弄。

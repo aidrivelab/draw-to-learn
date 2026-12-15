@@ -27,6 +27,7 @@ const ALLOWED_HOSTS = [`${HOST}:${PORT}`, `localhost:${PORT}`];
 const LOG_FILE = path.join(ROOT, 'server.log');
 const SELF = fileURLToPath(import.meta.url);
 const APP = 'vibe-learning';
+const IS_WIN = process.platform === 'win32';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
@@ -73,7 +74,7 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref();
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -84,8 +85,44 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  launchBrowser(url);
   console.log(`Vibe Learning：${url}`);
+}
+
+// 用系统默认浏览器打开：Mac 用 open，Windows 用 start（经 cmd），Linux 用 xdg-open
+function launchBrowser(url) {
+  if (IS_WIN) {
+    // 走 System32 的绝对路径：PATH 里不一定有 cmd.exe；再不行让 explorer 顶上
+    for (const exe of [sysExe('cmd.exe'), sysExe('explorer.exe')]) {
+      try {
+        const args = /cmd\.exe$/i.test(exe) ? ['/c', 'start', '', url] : [url];
+        const p = spawn(exe, args, { stdio: 'ignore', detached: true, windowsHide: true });
+        p.on('error', () => {});
+        p.unref();
+        return;
+      } catch { /* 换下一个 */ }
+    }
+    return;
+  }
+  try { execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {}); } catch { /* 地址已经打在屏幕上 */ }
+}
+
+// System32 下的系统程序（cmd、taskkill 这类不在 PATH 里也能调）
+function sysExe(name) {
+  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name);
+}
+
+// 结束一个进程（连同它的子进程）。Windows 上没有信号，用 taskkill /T
+function killTree(pid) {
+  if (!pid) return;
+  if (IS_WIN) {
+    try {
+      const p = spawn(sysExe('taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      p.on('error', () => { /* 已经退出 */ });
+    } catch { /* 已经退出 */ }
+    return;
+  }
+  try { process.kill(pid); } catch { /* 已经退出 */ }
 }
 
 async function stop(quiet) {
@@ -94,7 +131,7 @@ async function stop(quiet) {
     if (!quiet) console.log('服务没在运行。');
     return;
   }
-  try { process.kill(st.pid); } catch { /* 已经退出 */ }
+  killTree(st.pid);
   for (let i = 0; i < 30 && (await status()); i++) await sleep(100);
   if (!quiet) console.log('服务已关闭。');
 }
@@ -482,6 +519,28 @@ function settings() {
   const s = readJson(path.join(ROOT, 'settings.json'));
   return s && typeof s === 'object' ? s : {};
 }
+// Claude Code 的 settings.json 里 env 那一段（换了配置目录就跟着换）
+function claudeEnv() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  const s = readJson(path.join(dir, 'settings.json'));
+  return s && typeof s === 'object' && s.env && typeof s.env === 'object' ? s.env : {};
+}
+// 数据目录 settings.json 里的 env：只给 Vibe Learning 用，换网关、换模型不动全局 Claude Code
+function vlEnv() {
+  const e = settings().env;
+  return e && typeof e === 'object' && !Array.isArray(e) ? e : {};
+}
+// 用哪个模型、多大思考力度：settings.json 的 model / effort 可以换（effort 写 "" 就不传这个参数）
+function modelName() {
+  const m = settings().model;
+  return typeof m === 'string' && m.trim() ? m.trim() : CLAUDE_MODEL;
+}
+function effortLevel() {
+  const e = settings().effort;
+  if (typeof e !== 'string') return CLAUDE_EFFORT;
+  const v = e.trim();
+  return v === 'none' || v === 'off' ? '' : v || CLAUDE_EFFORT;
+}
 // topic.json 的 sources 里写的、确实存在的文件夹（是文件就用它所在的文件夹）
 function sourceDirs(cwd) {
   const topic = readJson(path.join(cwd, 'topic.json'));
@@ -496,6 +555,31 @@ function sourceDirs(cwd) {
 // 从 Claude Code 里启动时会带上这些，传给子进程会让它以为自己是嵌套会话
 const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT'];
 
+// claude 在哪：先用 settings.json 里的 claudePath，再依次找 PATH 和各平台的常见安装位置。
+// Windows 上要的是 claude.exe；.cmd/.bat 得经 cmd.exe 才跑得起来
+let CLI = null;
+function claudeCli() {
+  if (CLI) return CLI;
+  const want = IS_WIN ? ['claude.exe', 'claude.cmd', 'claude.bat'] : ['claude'];
+  const dirs = String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  dirs.push(path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin');
+  if (IS_WIN) {
+    for (const v of ['APPDATA', 'LOCALAPPDATA']) if (process.env[v]) dirs.push(path.join(process.env[v], 'npm'), path.join(process.env[v], 'Microsoft', 'WinGet', 'Links'));
+  }
+  const named = typeof settings().claudePath === 'string' ? settings().claudePath.trim() : '';
+  const cands = [named, ...dirs.flatMap((d) => want.map((n) => path.join(d, n)))].filter(Boolean);
+  if (IS_WIN && process.env.LOCALAPPDATA) {
+    const pk = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
+    try { for (const d of fs.readdirSync(pk)) if (/^Anthropic\.ClaudeCode/i.test(d)) cands.push(path.join(pk, d, 'claude.exe')); } catch { /* 没装过 WinGet 版 */ }
+  }
+  const found = cands.find((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
+  const bin = found || want[0];
+  CLI = /\.(cmd|bat)$/i.test(bin)
+    ? { file: IS_WIN ? sysExe('cmd.exe') : (process.env.ComSpec || 'cmd.exe'), pre: ['/d', '/s', '/c', bin] }
+    : { file: bin, pre: [] };
+  return CLI;
+}
+
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
 function runAgent(opts) {
@@ -507,14 +591,23 @@ function runAgent(opts) {
 }
 function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
+  // Claude Code 自己 settings.json 里的 env（自建网关的 ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN 就在这）：
+  // 加了 --safe-mode 之后它不再读这些配置，不补就会去打默认的官方地址
+  for (const [k, v] of Object.entries(claudeEnv())) if (typeof v === 'string' && !(k in env)) env[k] = v;
+  // 数据目录 settings.json 里的 env 覆盖在上面：换网关、换模型不用动全局的 Claude Code
+  for (const [k, v] of Object.entries(vlEnv())) if (typeof v === 'string') env[k] = v;
   for (const k of SESSION_ENV) delete env[k];
   const t = CLAUDE_TOOLS[tools];
   const wide = t && settings().readAnywhere === true;
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
-  const child = spawn('claude', [
+  const cli = claudeCli();
+  const model = modelName();
+  const effort = effortLevel();
+  const child = spawn(cli.file, [
+    ...cli.pre,
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
-    '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
+    '--model', model, ...(effort ? ['--effort', effort] : []), '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
   ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let text = '';
@@ -541,15 +634,15 @@ function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {
       }
     } else if (o.type === 'result') {
       if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text });
-      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model: CLAUDE_MODEL });
+      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model });
     }
   });
   child.on('close', () => {
     if (over) return;
     if (stderr.trim()) console.error(new Date().toISOString(), 'claude -p：', stderr.trim().slice(-800));
-    finish(text ? { text, model: CLAUDE_MODEL } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+    finish(text ? { text, model } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
   });
-  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); child.kill('SIGTERM'); } } };
+  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); if (IS_WIN) killTree(child.pid); else child.kill('SIGTERM'); } } };
 }
 
 function toolStatus(name, input) {
