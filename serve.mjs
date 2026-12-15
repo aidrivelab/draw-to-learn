@@ -628,7 +628,7 @@ function startAtomcode({ prompt, cwd, tools, onDelta = () => {}, onStatus = () =
     '--no-review', '-y', '--no-telemetry',
     ...(teach ? [] : ['--no-tools']),
     ...(model ? ['--model', model] : []),
-  ], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let text = '';
   let stderr = '';
   let name = model;
@@ -730,7 +730,7 @@ function startClaude({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => 
     '--strict-mcp-config', '--no-session-persistence',
     '--model', model, ...(effort ? ['--effort', effort] : []), '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let text = '';
   let stderr = '';
   let settle;

@@ -17,6 +17,7 @@
    - **不加 `--ephemeral`**。不带会话的无头请求会被 AtomGit 的策略拒绝（`403 access disabled by request policy`），Qwen4 还能过、glm5.3-flash 一律不过；加了会话就正常。这是实测出来的，不是参数猜错。
 3. 流事件翻译：`message.delta` → 页面文字；`reasoning.delta` → 丢掉（思考过程不给学习者看）；`tool.started` → 页面上的「在读 xx / 在网上搜 xx」，同时作废之前半句话；`turn.completed` / `error` → 收尾。
 4. 权限：atomcode 没有按工具收权限的命令行参数，`-y` 就是全放开。学习者明确选了「先全放开、能用为重」，所以先这样；`--append-system-prompt` 里只加一句「待在项目文件夹里」的软约束，不假装是硬限制。
+5. **起子进程一律带 `windowsHide: true`**。服务本身没有控制台，再起一个控制台程序（atomcode、claude）会新建一个可见的黑窗口，用户看到的就是「每问一句弹一个 cmd」；带上这个参数走 `CREATE_NO_WINDOW`，连它自己拉起来的 MCP 服务（context7、playwright、pencil 那几个走 cmd/npx 的）也一起跟着不显示。
 
 ## 后果
 
