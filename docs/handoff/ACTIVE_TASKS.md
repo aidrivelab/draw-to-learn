@@ -43,7 +43,7 @@
 
 | 优先级 | 任务主题 | 涉及模块 | 说明 / 触发条件 |
 | :--- | :--- | :--- | :--- |
-| **P0** | 选一个可用回答引擎并实测出完整回答 | `serve.mjs` 的 `startAgent()` | 三条路选一：火山方舟 Anthropic 兼容接口（填 `settings.json` 的 `env`，零代码）；`qodercli` / `qwen` / `agy` 换引擎（要改参数名与流式 JSON 解析）；或起本机 9router 网关 |
+| **P0** | 接第二个引擎 `agy` 作为备选 | `serve.mjs` 的 `startAgent()` | atomcode 已接上并实测通过（见 ADR 02）；agy 的事件是 `step_update` 里的 `text_delta` / `tool_name`，照 `startAtomcode()` 再写一个分支 |
 | **P1** | 让 `check.mjs` / `e2e.mjs` 跨平台 | `check.mjs`、`e2e.mjs` | 现在写死 `/Applications/Google Chrome.app/...`，Windows 上跑不了；改成按平台找 Edge/Chrome |
 | **P2** | 加一次真实回答的回归用例 | `check.mjs` | 用一个假 CLI（stream-json 桩）跑通 `/api/ask`，避免每次都要真模型额度 |
 | **P3** | 跟随上游更新 | 全仓 | 上游修 bug 时按 `docs/dev/windows-port.md` 的改动清单重新对齐，别整份覆盖 |

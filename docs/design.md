@@ -74,11 +74,12 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务调本机的 `claude -p`，用学习者自己 Claude Code 的登录和额度。不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+页面把问题发给服务，服务调本机装的一个命令行 AI。默认是 AtomCode（`atomcode`，用本机登录的 AtomGit 额度，模型取 AtomCode 自己的配置）；想换回 Claude Code，在数据目录的 `settings.json` 里把 `engine` 写成 `"claude"`。为什么这么定、两边参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。走 Claude 时不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
 
-- **能做的**：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
-- **不能做的**：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。
-- **为什么默认只读项目文件夹**：它会上网读网页，网页里可能藏着骗 AI 的指令。只读得到项目文件夹，就算被骗也拿不到别的文件。想让它讲自己电脑上的代码、软件，在数据目录的 `settings.json` 里写 `{"readAnywhere": true}`，整台电脑都读得到。
+- **能做的**（`engine: "claude"` 下）：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
+- **不能做的**（同上）：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。
+- **atomcode 下不一样**：它没有按工具收权限的命令行参数，打开就是全放开——能运行命令、能写别处。提示词里只要求它待在项目文件夹里，这是软约束。用它的前提是认这个风险。
+- **为什么默认只读项目文件夹**：它会上网读网页，网页里可能藏着骗 AI 的指令。只读得到项目文件夹，就算被骗也拿不到别的文件。想让它讲自己电脑上的代码、软件，在数据目录的 `settings.json` 里写 `{"readAnywhere": true}`。
 
 回答是流式显示的：文字边写边出，图随着内容到达一步步画出来（模板里的 `repair` 把还没写完的 JSON 补全了先画）。它查资料时，页面上显示「在读 xxx」「在网上搜 xxx」。
 

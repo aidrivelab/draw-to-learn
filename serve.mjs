@@ -6,9 +6,9 @@
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
-// 页面里提问，走这台电脑上 Claude Code 的登录（claude -p），花的是它的额度。
-// 它能上网查；只读得到这个项目的文件夹和 topic.json 里 sources 写的路径（数据目录的 settings.json 里
-// readAnywhere 为 true 时，整台电脑都读得到）；只能往这个项目的 files/ 里写，不能运行命令。
+// 页面里提问，交给这台电脑上的一个命令行 AI：默认 atomcode（本地装、本地登录的 AtomCode），
+// 也可以换成 agy 或 claude。用哪个在数据目录 settings.json 的 engine 里写，见「本机的 AI」那一段。
+// 它回答时能上网查、能读文件；读得到哪些、能不能写，跟着所用引擎自己的权限设置走。
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -503,6 +503,13 @@ async function ask(req, res, dir) {
 // 读：默认只读得到这个项目的文件夹（工作目录）和 sources 里写的路径（--add-dir）；settings.json 里 readAnywhere 为 true 时整台电脑都能读
 // 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill }
 const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。';
+// 用哪个引擎：数据目录 settings.json 的 engine。没写就用 atomcode（本机 AtomCode，默认模型来自它自己的配置）。
+const ENGINE_DEFAULT = 'atomcode';
+const ENGINES = ['atomcode', 'claude'];
+function engineName() {
+  const e = settings().engine;
+  return typeof e === 'string' && ENGINES.includes(e.trim()) ? e.trim() : ENGINE_DEFAULT;
+}
 // 只有一档：Opus，思考力度 high。xhigh 一个回答常要一到四分钟；medium 和 low 快不了多少，还常把 JSON 写坏，页面就丢字丢图
 const CLAUDE_MODEL = 'opus';
 const CLAUDE_EFFORT = 'high';
@@ -514,6 +521,8 @@ const CLAUDE_TOOLS = {
 };
 const READ_ANYWHERE = 'Read,Grep,Glob';
 const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」。';
+// atomcode 没有按工具收权限的命令行参数（-y 就是全放开），所以对它只能说「待在项目文件夹里」，做不到硬限制
+const NARROW_SOFT = '\n\n这个学习项目就在当前文件夹里，材料也写在用户消息里：找东西先在这里找，别去翻学习者电脑上别的地方。';
 // 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件
 function settings() {
   const s = readJson(path.join(ROOT, 'settings.json'));
@@ -589,7 +598,119 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+// 按 settings.json 的 engine 分派；每个引擎自己拼参数、自己把流翻译成页面认得的三件事：
+// onDelta（一段文字）、onStatus（在查什么，之前说的话作废）、done（text 或 error）
+function startAgent(opts) {
+  return engineName() === 'claude' ? startClaude(opts) : startAtomcode(opts);
+}
+
+// ---------- atomcode ----------
+// 本机的 AtomCode，无头模式：--prompt-file 传提示词（Windows 命令行有长度上限），一行一个 JSON 事件。
+// 两个坑：一是不能加 --ephemeral，不带会话的请求会被 AtomGit 的策略挡掉（403，Qwen 还能过、glm 不行）；
+// 二是思考过程走 reasoning.delta，只有 message.delta 才是给学习者看的正文。
+function startAtomcode({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+  const env = { ...process.env };
+  for (const k of SESSION_ENV) delete env[k];
+  const cli = atomcodeCli();
+  // 模型：settings.json 的 atomcodeModel 写了才传，没写就用 AtomCode 自己配置里的默认模型
+  const model = typeof settings().atomcodeModel === 'string' ? settings().atomcodeModel.trim() : '';
+  const wide = settings().readAnywhere === true;
+  const teach = tools !== 'none';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-learning-'));
+  const file = path.join(tmp, 'prompt.txt');
+  fs.writeFileSync(file, prompt, 'utf8');
+  const child = spawn(cli.file, [
+    ...cli.pre,
+    '--prompt-file', file,
+    '-C', cwd,
+    '--output-format', 'jsonl',
+    '--append-system-prompt', SYSTEM + (teach && !wide ? NARROW_SOFT : ''),
+    '--no-review', '-y', '--no-telemetry',
+    ...(teach ? [] : ['--no-tools']),
+    ...(model ? ['--model', model] : []),
+  ], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let text = '';
+  let stderr = '';
+  let name = model;
+  let settle;
+  const done = new Promise((r) => { settle = r; });
+  let over = false;
+  const finish = (o) => {
+    if (over) return;
+    over = true;
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 删不掉就算了 */ }
+    settle(o);
+  };
+  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text }));
+  child.stderr.on('data', (b) => { stderr = (stderr + b).slice(-4000); });
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    if (o.type === 'run.started') name = String(o.model || o.provider || name);
+    else if (o.type === 'message.delta') {
+      if (typeof o.text === 'string' && o.text) {
+        text += o.text;
+        if (!over) onDelta(o.text);
+      }
+    } else if (o.type === 'tool.started') {
+      // 它去查资料了：之前说的话作废，回答以查完之后的为准
+      text = '';
+      if (!over) onStatus(atomcodeStatus(o.name, parseJson(o.arguments)));
+    } else if (o.type === 'error') {
+      finish({ error: errorCode(o.message), message: String(o.message ?? '').slice(0, 400), text });
+    } else if (o.type === 'turn.completed') {
+      if (o.exit_code === 0) finish({ text, model: name });
+      else finish({ error: errorCode(stderr + ' ' + (o.stop_reason ?? '')), message: String(stderr || o.stop_reason || '').slice(-400), text });
+    }
+  });
+  child.on('close', () => {
+    if (over) return;
+    if (stderr.trim()) console.error(new Date().toISOString(), 'atomcode -p：', stderr.trim().slice(-800));
+    finish(text ? { text, model: name } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+  });
+  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); if (IS_WIN) killTree(child.pid); else child.kill('SIGTERM'); } } };
+}
+
+// atomcode 在哪：settings.json 的 atomcodePath → PATH → 几个常见安装位置
+let ACMI = null;
+function atomcodeCli() {
+  if (ACMI) return ACMI;
+  const want = IS_WIN ? ['atomcode.exe', 'atomcode.cmd', 'atomcode.bat'] : ['atomcode'];
+  const dirs = String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  dirs.push(path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.atomcode', 'bin'), '/opt/homebrew/bin', '/usr/local/bin');
+  if (IS_WIN && process.env.LOCALAPPDATA) dirs.push(path.join(process.env.LOCALAPPDATA, 'AtomCode'), path.join(process.env.LOCALAPPDATA, 'Programs', 'AtomCode'));
+  const named = typeof settings().atomcodePath === 'string' ? settings().atomcodePath.trim() : '';
+  const cands = [named, ...dirs.flatMap((d) => want.map((n) => path.join(d, n)))].filter(Boolean);
+  const found = cands.find((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
+  const bin = found || want[0];
+  ACMI = /\.(cmd|bat)$/i.test(bin)
+    ? { file: IS_WIN ? sysExe('cmd.exe') : (process.env.ComSpec || 'cmd.exe'), pre: ['/d', '/s', '/c', bin] }
+    : { file: bin, pre: [] };
+  return ACMI;
+}
+
+function parseJson(s) {
+  try { const o = JSON.parse(String(s ?? '')); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+}
+
+// atomcode 的工具名是 read_file 这种下划线写法，和 Claude 的 Read 不一样
+function atomcodeStatus(name, input) {
+  const i = input ?? {};
+  const n = String(name ?? '').toLowerCase();
+  const base = (f) => String(f ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '';
+  const cut = (v) => { const t = String(v ?? ''); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
+  const file = i.file_path || i.path || i.target_file || '';
+  if (n.includes('web') || n.includes('search_web')) return '在网上搜「' + cut(i.query || i.q || '') + '」';
+  if (n.includes('grep') || n.includes('search')) return '在搜「' + cut(i.pattern || i.query || i.keyword || '') + '」';
+  if (n.includes('read')) return '在读 ' + base(file);
+  if (n.includes('list') || n.includes('glob')) return '在找文件 ' + cut(file || i.dir || '');
+  if (n.includes('write') || n.includes('edit') || n.includes('replace')) return '在存 ' + base(file);
+  if (n.includes('command') || n.includes('shell') || n.includes('terminal')) return '在运行命令';
+  return '在查资料';
+}
+
+// ---------- claude ----------
+function startClaude({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
   // Claude Code 自己 settings.json 里的 env（自建网关的 ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN 就在这）：
   // 加了 --safe-mode 之后它不再读这些配置，不补就会去打默认的官方地址
