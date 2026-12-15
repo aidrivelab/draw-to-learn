@@ -18,6 +18,7 @@
 3. 流事件翻译：`message.delta` → 页面文字；`reasoning.delta` → 丢掉（思考过程不给学习者看）；`tool.started` → 页面上的「在读 xx / 在网上搜 xx」，同时作废之前半句话；`turn.completed` / `error` → 收尾。
 4. 权限：atomcode 没有按工具收权限的命令行参数，`-y` 就是全放开。学习者明确选了「先全放开、能用为重」，所以先这样；`--append-system-prompt` 里只加一句「待在项目文件夹里」的软约束，不假装是硬限制。
 5. **起子进程一律带 `windowsHide: true`**。服务本身没有控制台，再起一个控制台程序（atomcode、claude）会新建一个可见的黑窗口，用户看到的就是「每问一句弹一个 cmd」；带上这个参数走 `CREATE_NO_WINDOW`，连它自己拉起来的 MCP 服务（context7、playwright、pencil 那几个走 cmd/npx 的）也一起跟着不显示。
+6. **切模型传 `--provider`，不传 `--model`**。AtomCode 的 `--model` 只改模型名、不动 provider，写 `AtomGit-Qwen4-35B-A3B` 会拿 glm 的 provider 去要 Qwen，直接被套餐挡成 403；`--provider <模型条目名>` 才对。所以 `settings.json` 的 `atomcodeModel` 写的是模型条目名（`AtomGit-glm5.3-flash` / `AtomGit-Qwen4-35B-A3B`）。
 
 ## 后果
 

@@ -27,7 +27,7 @@
 {
   "engine": "atomcode",            // atomcode（默认，本机 AtomCode）或 claude（Claude Code）
   "atomcodePath": "C:\\…\\atomcode.exe",  // 可选：AtomCode 装在哪；不写就找 PATH 和 %LOCALAPPDATA%\\AtomCode
-  "atomcodeModel": "",             // 可选：写了就传 --model；不写用 AtomCode 自己配置里的默认模型
+  "atomcodeModel": "AtomGit-Qwen4-35B-A3B",  // 可选：AtomCode 配置里的模型条目名，传成 --provider；不写用它的默认模型
   "readAnywhere": true,            // atomcode 下只改提示词，做不到硬限制；claude 下是真的放开读权限
   "claudePath": "C:\\…\\claude.exe",      // 只有 engine 是 claude 时才用
   "model": "opus",                 // 只有 claude 才用

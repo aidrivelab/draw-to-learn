@@ -612,7 +612,8 @@ function startAtomcode({ prompt, cwd, tools, onDelta = () => {}, onStatus = () =
   const env = { ...process.env };
   for (const k of SESSION_ENV) delete env[k];
   const cli = atomcodeCli();
-  // 模型：settings.json 的 atomcodeModel 写了才传，没写就用 AtomCode 自己配置里的默认模型
+  // 模型：settings.json 的 atomcodeModel 写了才传（写 AtomCode 配置里的模型条目名，如 AtomGit-Qwen4-35B-A3B），
+  // 没写就用 AtomCode 自己配置里的默认模型
   const model = typeof settings().atomcodeModel === 'string' ? settings().atomcodeModel.trim() : '';
   const wide = settings().readAnywhere === true;
   const teach = tools !== 'none';
@@ -627,7 +628,9 @@ function startAtomcode({ prompt, cwd, tools, onDelta = () => {}, onStatus = () =
     '--append-system-prompt', SYSTEM + (teach && !wide ? NARROW_SOFT : ''),
     '--no-review', '-y', '--no-telemetry',
     ...(teach ? [] : ['--no-tools']),
-    ...(model ? ['--model', model] : []),
+    // 模型：settings.json 的 atomcodeModel 写了才传，写的是 AtomCode 配置里的模型条目名（如 AtomGit-Qwen4-35B-A3B），
+    // 走 --provider 而不是 --model；--model 只改模型名、不动 provider，容易撞上「这个套餐没开这个模型」
+    ...(model ? ['--provider', model] : []),
   ], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let text = '';
   let stderr = '';
