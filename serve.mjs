@@ -7,7 +7,7 @@
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
 // 页面里提问，交给这台电脑上的一个命令行 AI：默认 atomcode（本地装、本地登录的 AtomCode），
-// 也可以换成 agy 或 claude。用哪个在数据目录 settings.json 的 engine 里写，见「本机的 AI」那一段。
+// 也可以换成 agy、豆包 CLI（doubao）或 claude。用哪个在数据目录 settings.json 的 engine 里写，见「本机的 AI」那一段。
 // 它回答时能上网查、能读文件；读得到哪些、能不能写，跟着所用引擎自己的权限设置走。
 import http from 'node:http';
 import fs from 'node:fs';
@@ -505,7 +505,7 @@ async function ask(req, res, dir) {
 const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。';
 // 用哪个引擎：数据目录 settings.json 的 engine。没写就用 atomcode（本机 AtomCode，默认模型来自它自己的配置）。
 const ENGINE_DEFAULT = 'atomcode';
-const ENGINES = ['atomcode', 'agy', 'claude'];
+const ENGINES = ['atomcode', 'agy', 'doubao', 'claude'];
 function engineName() {
   const e = settings().engine;
   return typeof e === 'string' && ENGINES.includes(e.trim()) ? e.trim() : ENGINE_DEFAULT;
@@ -602,7 +602,7 @@ function runAgent(opts) {
 // onDelta（一段文字）、onStatus（在查什么，之前说的话作废）、done（text 或 error）
 function startAgent(opts) {
   const e = engineName();
-  return e === 'claude' ? startClaude(opts) : e === 'agy' ? startAgy(opts) : startAtomcode(opts);
+  return e === 'claude' ? startClaude(opts) : e === 'agy' ? startAgy(opts) : e === 'doubao' ? startDoubao(opts) : startAtomcode(opts);
 }
 
 // ---------- atomcode ----------
@@ -794,6 +794,121 @@ function agyCli() {
   return AGY;
 }
 
+// ---------- doubao ----------
+// 本机的豆包 CLI（@bytedance/doubao-cli）。提示词走 stdin（-p -，上限 26 万字符，不碰 Windows 命令行长度上限）；
+// 输出是 stream-json，一行一个 JSON，事件格式和 Claude Code 的流很像：
+// system(init) / assistant（含 tool_use）/ stream_event（text_delta，给学习者看的正文）/ result（最后的全文）。
+// 权限先全放开（--dangerously-bypass-approvals-and-sandbox）；模型和思考力度没写就用豆包 CLI 自己的默认。
+function startDoubao({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+  const env = { ...process.env };
+  for (const k of SESSION_ENV) delete env[k];
+  const cli = doubaoCli();
+  const s = settings();
+  const model = typeof s.doubaoModel === 'string' ? s.doubaoModel.trim() : '';
+  const effort = typeof s.doubaoEffort === 'string' ? s.doubaoEffort.trim() : '';
+  const wide = s.readAnywhere === true;
+  const teach = tools !== 'none';
+  const child = spawn(cli.file, [
+    ...cli.pre,
+    '-C', cwd,
+    '-p', '-',
+    '--output-format', 'stream-json',
+    '--dangerously-bypass-approvals-and-sandbox',
+    ...(model ? ['--model', model] : []),
+    ...(effort ? ['--effort', effort] : []),
+  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let text = '';
+  let stderr = '';
+  const name = model || 'doubao';
+  let settle;
+  const done = new Promise((r) => { settle = r; });
+  let over = false;
+  const finish = (o) => { if (!over) { over = true; settle(o); } };
+  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text }));
+  child.stdin.on('error', () => {});
+  child.stderr.on('data', (b) => { stderr = (stderr + b).slice(-4000); });
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    if (o.type === 'stream_event' && o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta') {
+      const d = o.event.delta.text;
+      if (typeof d === 'string' && d) {
+        text += d;
+        if (!over) onDelta(d);
+      }
+    } else if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
+      for (const c of o.message.content) {
+        if (c?.type !== 'tool_use') continue;
+        // 它去查资料了：之前说的话作废，回答以查完之后的为准
+        text = '';
+        if (!over) onStatus(doubaoStatus(c.name, c.input));
+      }
+    } else if (o.type === 'result') {
+      const r = o.result && typeof o.result === 'object' ? o.result : {};
+      const full = typeof r.content === 'string' ? r.content : (typeof o.result === 'string' ? o.result : '');
+      if (o.is_error || (o.subtype && o.subtype !== 'success')) {
+        const msg = full || stderr || String(o.subtype ?? '');
+        finish({ error: errorCode(msg), message: String(msg).slice(0, 400), text });
+      } else {
+        finish({ text: full || text, model: name });
+      }
+    }
+  });
+  child.on('close', () => {
+    if (over) return;
+    if (stderr.trim()) console.error(new Date().toISOString(), 'doubao -p：', stderr.trim().slice(-800));
+    finish(text ? { text, model: name } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+  });
+  // 角色说明拼在最前面（豆包 CLI 没有 system prompt 参数）；开题（research）也用它，写不写靠模型自己守规矩
+  child.stdin.end(SYSTEM + (teach && !wide ? NARROW_SOFT : '') + '\n\n' + prompt);
+  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); if (IS_WIN) killTree(child.pid); else child.kill('SIGTERM'); } } };
+}
+
+// 豆包 CLI 的工具名和 Claude 一样（Glob、Bash…），但参数名略有不同，单独翻一下
+function doubaoStatus(name, input) {
+  const i = input ?? {};
+  const n = String(name ?? '');
+  const base = (f) => String(f ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '';
+  const cut = (v) => { const t = String(v ?? ''); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
+  if (n === 'Read') return '在读 ' + base(i.file_path);
+  if (n === 'Grep') return '在搜「' + cut(i.pattern) + '」';
+  if (n === 'Glob') return '在找文件 ' + cut(i.pattern);
+  if (n === 'WebSearch') return '在网上搜「' + cut(i.query) + '」';
+  if (n === 'WebFetch') { try { return '在看网页 ' + new URL(i.url).host; } catch { return '在看网页'; } }
+  if (n === 'Write' || n === 'Edit') return '在存 ' + base(i.file_path);
+  if (n === 'Bash') return '在运行命令';
+  return atomcodeStatus(n, i);
+}
+
+// 豆包 CLI 在哪：settings.json 的 doubaoPath → 原生程序（npm 包装跑的那个）→ PATH → 几个常见安装位置
+let DOUBAO = null;
+function doubaoCli() {
+  if (DOUBAO) return DOUBAO;
+  const want = IS_WIN ? ['doubao.exe', 'doubao.cmd', 'doubao.bat'] : ['doubao'];
+  const dirs = [];
+  // 原生程序所在的 current（npm 包装和 doubao update 都装在这），优先用它，不走 cmd 包装，省掉 Windows 上 cmd 引号转义的麻烦
+  if (IS_WIN && process.env.LOCALAPPDATA) dirs.push(path.join(process.env.LOCALAPPDATA, 'doubao_cli', 'app', 'current'));
+  dirs.push(path.join(os.homedir(), '.local', 'share', 'doubao_cli', 'app', 'current'));
+  if (process.platform === 'darwin') dirs.push(path.join(os.homedir(), 'Library', 'Application Support', 'doubao_cli', 'app', 'current'));
+  dirs.push(...String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean));
+  dirs.push(path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin');
+  if (IS_WIN) {
+    for (const v of ['APPDATA', 'LOCALAPPDATA']) if (process.env[v]) dirs.push(path.join(process.env[v], 'npm'));
+    if (process.env.APPDATA) {
+      const fnm = path.join(process.env.APPDATA, 'fnm', 'node-versions');
+      try { for (const d of fs.readdirSync(fnm)) dirs.push(path.join(fnm, d, 'installation')); } catch { /* 没装 fnm */ }
+    }
+  }
+  const named = typeof settings().doubaoPath === 'string' ? settings().doubaoPath.trim() : '';
+  const cands = [named, ...dirs.flatMap((d) => want.map((n) => path.join(d, n)))].filter(Boolean);
+  const found = cands.find((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
+  const bin = found || want[0];
+  DOUBAO = /\.(cmd|bat)$/i.test(bin)
+    ? { file: IS_WIN ? sysExe('cmd.exe') : (process.env.ComSpec || 'cmd.exe'), pre: ['/d', '/s', '/c', bin] }
+    : { file: bin, pre: [] };
+  return DOUBAO;
+}
+
 // ---------- claude ----------
 function startClaude({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
@@ -878,7 +993,7 @@ function errorCode(msg) {
   if (/not logged in|log ?in|\/login|auth|credential|api key|401/i.test(s)) return 'session_expired';
   // 连不上 Anthropic：多半是网络或代理
   if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|network|socket hang up|timed? ?out/i.test(s)) return 'network';
-  if (/rate.?limit|usage limit|limit reached|overloaded|429|529/i.test(s)) return 'rate_limited';
+  if (/rate.?limit|usage limit|limit reached|overloaded|429|529|quota|额度不足|点数不足|积分不足|余额不足/i.test(s)) return 'rate_limited';
   if (/prompt is too long|too long|context length/i.test(s)) return 'prompt_too_large';
   return 'upstream_error';
 }

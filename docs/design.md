@@ -74,7 +74,7 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务调本机装的一个命令行 AI。默认是 AtomCode（`atomcode`，用本机登录的 AtomGit 额度，模型取 AtomCode 自己的配置）；也可以换成 `agy`（Gemini CLI）或 `claude`（Claude Code），在数据目录的 `settings.json` 里把 `engine` 写成 `"agy"` 或 `"claude"`。为什么这么定、几家参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。走 Claude 时不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+页面把问题发给服务，服务调本机装的一个命令行 AI。默认是 AtomCode（`atomcode`，用本机登录的 AtomGit 额度，模型取 AtomCode 自己的配置）；也可以换成 `agy`（Antigravity CLI，Gemini 模型）、`doubao`（豆包 CLI，用本机登录的豆包账号额度）或 `claude`（Claude Code），在数据目录的 `settings.json` 里把 `engine` 写成对应名字。为什么这么定、几家参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。走 Claude 时不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
 
 - **能做的**（`engine: "claude"` 下）：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
 - **不能做的**（同上）：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。

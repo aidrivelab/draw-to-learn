@@ -25,13 +25,16 @@
 
 ```jsonc
 {
-  "engine": "agy",                 // atomcode（默认，本机 AtomCode）、agy（Gemini CLI）或 claude（Claude Code）
+  "engine": "doubao",              // atomcode（默认）、agy（Gemini CLI）、doubao（豆包 CLI）或 claude（Claude Code）
   "atomcodePath": "C:\\…\\atomcode.exe",  // 可选：AtomCode 装在哪；不写就找 PATH 和 %LOCALAPPDATA%\\AtomCode
   "atomcodeModel": "AtomGit-Qwen4-35B-A3B",  // 可选：AtomCode 配置里的模型条目名，传成 --provider；不写用它的默认模型
   "agyPath": "C:\\…\\agy.exe",     // 可选：agy 装在哪；不写就找 PATH 和 %LOCALAPPDATA%\\agy\\bin
   "agyModel": "gemini-4-hydrogen-high",  // 可选：传成 --model；不写用 agy 自己的默认模型
   "agyEffort": "high",             // 可选：传成 --effort；不写不传
-  "readAnywhere": true,            // atomcode / agy 下只改提示词，做不到硬限制；claude 下是真的放开读权限
+  "doubaoPath": "C:\\…\\doubao.exe",  // 可选：豆包 CLI 在哪；不写先找 %LOCALAPPDATA%\\doubao_cli\\app\\current，再找 PATH
+  "doubaoModel": "person-deepseek-v4-1-flash-261017",  // 可选：传成 --model（doubao model list 里的 ID）；不写用豆包 CLI 默认的 DeepSeek V4.1 Flash
+  "doubaoEffort": "high",          // 可选：传成 --effort（low/medium/high/xhigh 等）；不写不传
+  "readAnywhere": true,            // atomcode / agy / doubao 下只改提示词，做不到硬限制；claude 下是真的放开读权限
   "claudePath": "C:\\…\\claude.exe",      // 只有 engine 是 claude 时才用
   "model": "opus",                 // 只有 claude 才用
   "effort": "high",                // 只有 claude 才用；写 "" 就不传这个参数

@@ -43,7 +43,7 @@
 
 | 优先级 | 任务主题 | 涉及模块 | 说明 / 触发条件 |
 | :--- | :--- | :--- | :--- |
-| **P0** | 挑一个默认引擎并给图上 `data-say` 加约束 | `answer-spec.md`、`settings.json` | 三个引擎都已接上并实测：atomcode（glm/Qwen4）、agy（Gemini 4 Hydrogen）、claude。agy 的分步图最稳；Qwen4 最快但图毛躁 |
+| **P0** | 挑一个默认引擎并给图上 `data-say` 加约束 | `answer-spec.md`、`settings.json` | 四个引擎都已接上并实测：atomcode（glm/Qwen4）、agy（Gemini 4 Hydrogen）、doubao（DeepSeek V4.1 Flash）、claude。agy 的分步图最稳；Qwen4 最快但图毛躁；doubao 走豆包账号额度 |
 | **P1** | 让 `check.mjs` / `e2e.mjs` 跨平台 | `check.mjs`、`e2e.mjs` | 现在写死 `/Applications/Google Chrome.app/...`，Windows 上跑不了；改成按平台找 Edge/Chrome |
 | **P2** | 加一次真实回答的回归用例 | `check.mjs` | 用一个假 CLI（stream-json 桩）跑通 `/api/ask`，避免每次都要真模型额度 |
 | **P3** | 跟随上游更新 | 全仓 | 上游修 bug 时按 `docs/dev/windows-port.md` 的改动清单重新对齐，别整份覆盖 |

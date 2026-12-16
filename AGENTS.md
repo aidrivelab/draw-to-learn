@@ -25,9 +25,9 @@
 
 ## 换成别的 AI（Codex 等）
 
-默认引擎现在不是 Claude 了：`serve.mjs` 的 `startAgent()` 按数据目录 `settings.json` 的 `engine` 分派，`atomcode`（默认）、`agy` 或 `claude`。为什么、参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。
+默认引擎现在不是 Claude 了：`serve.mjs` 的 `startAgent()` 按数据目录 `settings.json` 的 `engine` 分派，`atomcode`（默认）、`agy`、`doubao` 或 `claude`。为什么、参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。
 
-只有 `startAgent()` 和它下面的 `startAtomcode()` / `startAgy()` / `startClaude()` 在调 AI：输入是一段文字（提示词），输出要边写边交出文字（`onDelta`），查资料时报个状态（`onStatus`），最后给出全文。再加一个引擎，就再写一个 `startXxx()` 分支：拼它自己的参数，把它的流翻成 `onDelta` / `onStatus` / `done` 三件事。给它同样的权限（能上网、只读项目文件夹、只写 `files/`、不能运行命令）。画图的质量要实际问几个问题看看，回答格式在 `answer-spec.md`。
+只有 `startAgent()` 和它下面的 `startAtomcode()` / `startAgy()` / `startDoubao()` / `startClaude()` 在调 AI：输入是一段文字（提示词），输出要边写边交出文字（`onDelta`），查资料时报个状态（`onStatus`），最后给出全文。再加一个引擎，就再写一个 `startXxx()` 分支：拼它自己的参数，把它的流翻成 `onDelta` / `onStatus` / `done` 三件事。给它同样的权限（能上网、只读项目文件夹、只写 `files/`、不能运行命令）。画图的质量要实际问几个问题看看，回答格式在 `answer-spec.md`。
 
 ## 文件
 
