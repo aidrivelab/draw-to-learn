@@ -40,6 +40,7 @@
 | `render.mjs` | 现场把 `topic.json` 和回答格式填进 `template.html`；首页的项目列表；检查一个项目的数据格式 |
 | `template.html` | 学习页，所有项目共用，不为某个项目改它。AI 画的 SVG 在这里清理（去掉脚本和外部资源、给 id 加前缀）后放进页面 |
 | `home.html` | 首页：开新项目、学过的项目、收进来的思维模型 |
+| `settings.html` | 设置页（`/settings/`）：检测本机的豆包、AtomCode、agy、Claude Code 命令行和模型，点选后写回数据目录的 `settings.json` |
 | `answer-spec.md` | 回答格式：页面上的 AI 每次都照它答 |
 | `topic-spec.md` | 开题：新项目建好后，后台的 AI 照它起标题、写底稿、想接着问的问题 |
 | `schema.md` | 数据目录、`topic.json`、`data/qa/` 的格式 |

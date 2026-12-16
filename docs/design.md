@@ -74,7 +74,9 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务调本机装的一个命令行 AI。默认是 AtomCode（`atomcode`，用本机登录的 AtomGit 额度，模型取 AtomCode 自己的配置）；也可以换成 `agy`（Antigravity CLI，Gemini 模型）、`doubao`（豆包 CLI，用本机登录的豆包账号额度）或 `claude`（Claude Code），在数据目录的 `settings.json` 里把 `engine` 写成对应名字。为什么这么定、几家参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。走 Claude 时不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+页面把问题发给服务，服务调本机装的一个命令行 AI。默认是 AtomCode（`atomcode`，用本机登录的 AtomGit 额度，模型取 AtomCode 自己的配置）；也可以换成 `agy`（Antigravity CLI，Gemini 模型）、`doubao`（豆包 CLI，用本机登录的豆包账号额度）或 `claude`（Claude Code）。为什么这么定、几家参数差在哪，见 `docs/decisions/02-adr-atomcode-engine.md`。走 Claude 时不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+
+**设置页放在右上角。** 首页右上角和学习页顶栏各有一个小图标，点进 `/settings/`：页面自己检测这台电脑装了哪些命令行、登录了没有、版本和路径，点卡片就切引擎，再选模型；点一下就保存，下一题生效，不用手改 `settings.json`。检测走 `/api/engines`，结果缓 20 秒，「重新检测」会清缓存重跑；只看短命令的输出（版本、登录状态、`doubao model list --json`、读 `~/.atomcode/config.toml`），不猜测也不要求用户填路径和模型名。没装或没登录的也列出来但点不了，卡片上直接写怎么登录；当前在用的引擎如果不就绪，顶部会标成黄色提醒。测试或排障仍可直接在数据目录的 `settings.json` 写 `engine` 和对应模型键。这样定是因为各家命令行的安装位置、登录方式和模型名都不一样，让学习者手改配置容易写错；设置页把检测和修改收在一处，也默认原样保留 `settings.json` 里的其他字段。
 
 - **能做的**（`engine: "claude"` 下）：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
 - **不能做的**（同上）：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。

@@ -163,6 +163,8 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
+  // 设置页：选本机已经装好、登录好的 AI 命令行，选模型
+  if ((url.pathname === '/settings' || url.pathname === '/settings/') && req.method === 'GET') return html(res, settingsPage());
   const parts = url.pathname.split('/').filter(Boolean);
 
   // 首页：学过的项目，和开新项目的输入框
@@ -176,6 +178,8 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
+    if (req.method === 'GET' && parts[1] === 'engines') return json(res, 200, await engineState(url.searchParams.has('refresh')));
+    if (req.method === 'POST' && parts[1] === 'settings') return saveSettings(req, res);
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
     return json(res, 404, { error: 'not_found' });
@@ -260,6 +264,11 @@ const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), pa
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
   return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
+}
+
+// 设置页：页面先打开，检测结果由 /api/engines 异步填进去
+function settingsPage() {
+  return fs.readFileSync(path.join(HERE, 'settings.html'), 'utf8').replace('__SETTINGS_JSON__', () => embed({ engine: engineName() }));
 }
 
 // ---------- 开新项目 ----------
@@ -603,6 +612,157 @@ function runAgent(opts) {
 function startAgent(opts) {
   const e = engineName();
   return e === 'claude' ? startClaude(opts) : e === 'agy' ? startAgy(opts) : e === 'doubao' ? startDoubao(opts) : startAtomcode(opts);
+}
+
+// ---------- 设置页：看看本机装了哪些 AI 命令行、登录了没有、能选哪些模型 ----------
+const ENGINE_META = [
+  { id: 'doubao', name: '豆包 CLI', sub: '豆包账号额度', mark: '豆', modelNote: '选「默认」就跟豆包 CLI 自己的默认模型走；换模型也消耗同一个豆包账号的额度。' },
+  { id: 'atomcode', name: 'AtomCode', sub: 'AtomGit CodingPlan', mark: 'A', modelNote: '选「默认」就跟 AtomCode 配置里的默认模型走；列表来自 ~/.atomcode/config.toml。' },
+  { id: 'agy', name: 'Antigravity CLI', sub: 'Gemini 模型', mark: 'G', modelNote: '选「默认」就用 agy 自己选的模型；共享 Antigravity 账号的周额度。' },
+  { id: 'claude', name: 'Claude Code', sub: 'Claude 登录或自建网关', mark: 'C', modelNote: 'Claude Code 固定用 Opus，思考和登录方式沿用它的配置。' },
+];
+const AGY_MODELS = [
+  { value: '', label: '默认（agy 自己选）' },
+  { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen · High' },
+  { value: 'gemini-4-hydrogen-xhigh', label: 'Gemini 4 Hydrogen · XHigh' },
+  { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen · Medium' },
+  { value: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen · Low' },
+];
+const MODEL_KEYS = { doubao: 'doubaoModel', atomcode: 'atomcodeModel', agy: 'agyModel' };
+function currentModelOf(id) {
+  const key = MODEL_KEYS[id];
+  const v = key ? settings()[key] : '';
+  return typeof v === 'string' ? v.trim() : '';
+}
+// 跑一条短命令看结果（版本、登录状态、模型列表）；超时就杀掉，不让设置页干等
+function probeCli(cli, args, ms = 6000) {
+  return new Promise((resolve) => {
+    let out = '', err = '', settled = false;
+    let child;
+    try { child = spawn(cli.file, [...cli.pre, ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); }
+    catch (e) { return resolve({ code: -1, out: '', err: e.message }); }
+    const finish = (r) => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); };
+    const timer = setTimeout(() => {
+      try { if (IS_WIN) killTree(child.pid); else child.kill('SIGTERM'); } catch { /* 已经退了 */ }
+      finish({ code: -2, out, err: err + ' timeout' });
+    }, ms);
+    child.on('error', (e) => finish({ code: -1, out, err: e.message }));
+    child.stdout.on('data', (b) => { out = (out + b).slice(-12000); });
+    child.stderr.on('data', (b) => { err = (err + b).slice(-12000); });
+    child.on('close', (code) => finish({ code, out, err }));
+  });
+}
+function cliShownPath(cli) {
+  return cli.pre.length ? String(cli.pre[cli.pre.length - 1]) : cli.file;
+}
+function versionOf(r) {
+  const m = /\b(\d+\.\d+(?:\.\d+)?)\b/.exec(`${r.out || ''}\n${r.err || ''}`);
+  return m ? m[1] : '';
+}
+function parseDoubaoModels(out) {
+  const line = String(out || '').split('\n').map((x) => x.trim()).reverse().find((x) => x.startsWith('{'));
+  if (!line) return null;
+  const o = parseJson(line);
+  const raw = Array.isArray(o?.result?.models) ? o.result.models : Array.isArray(o?.models) ? o.models : [];
+  if (!raw.length) return null;
+  const def = raw.find((m) => m.is_default);
+  const models = [{ value: '', label: '默认（' + (def?.name || '按豆包 CLI 默认') + '）' }, ...raw.filter((m) => m && typeof m === 'object' && m.name).map((m) => ({ value: String(m.id ?? m.name), label: String(m.name) + (m.is_default ? '（CLI 默认）' : '') }))];
+  return { models, defaultName: def?.name || '' };
+}
+function readAtomcodeConfig() {
+  let t = '';
+  try { t = fs.readFileSync(path.join(os.homedir(), '.atomcode', 'config.toml'), 'utf8'); } catch { /* 没装或没配置 */ }
+  const def = (/^default_model\s*=\s*"([^"]+)"/m.exec(t) || [])[1] || '';
+  const names = [];
+  for (const m of t.matchAll(/^\[models\.(?:"([^"]+)"|([^\]]+))\]\s*$/gm)) names.push(m[1] || m[2]);
+  return { def, names: [...new Set(names)] };
+}
+let ENGINE_CACHE = { at: 0, list: null };
+async function detectEngines() {
+  if (ENGINE_CACHE.list && Date.now() - ENGINE_CACHE.at < 20000) return ENGINE_CACHE.list;
+  const db = doubaoCli(), ac = atomcodeCli(), ag = agyCli(), cl = claudeCli();
+  const [dbV, dbA, dbM, acV, acS, agV, agS, clV] = await Promise.all([
+    probeCli(db, ['--version']),
+    probeCli(db, ['auth', 'status']),
+    probeCli(db, ['model', 'list', '--json'], 10000),
+    probeCli(ac, ['--version']),
+    probeCli(ac, ['status']),
+    probeCli(ag, ['--version']),
+    probeCli(ag, ['login', '--status']),
+    probeCli(cl, ['--version']),
+  ]);
+  const dbInstalled = dbV.code === 0;
+  const dbReady = dbInstalled && dbA.code === 0 && /登录成功|已登录|logged in/i.test(`${dbA.out}\n${dbA.err}`);
+  const acInstalled = acV.code === 0;
+  const acReady = acInstalled && acS.code === 0 && /logged in as|已登录/i.test(`${acS.out}\n${acS.err}`);
+  const agInstalled = agV.code === 0;
+  const agReady = agInstalled && agS.code === 0 && /signed in as|logged in/i.test(`${agS.out}\n${agS.err}`);
+  const clInstalled = clV.code === 0;
+  const acCfg = readAtomcodeConfig();
+  const dbModels = dbReady ? parseDoubaoModels(dbM.out) : null;
+  const list = [
+    {
+      id: 'doubao', installed: dbInstalled, version: versionOf(dbV), path: dbInstalled ? cliShownPath(db) : '',
+      status: !dbInstalled ? 'missing' : dbReady ? 'ready' : 'login', statusText: !dbInstalled ? '未安装' : dbReady ? '已登录' : '未登录',
+      note: !dbInstalled ? '没找到豆包 CLI（npm 包 @bytedance/doubao-cli）。' : dbReady ? '' : '还没登录：在终端运行 doubao login 扫码，再点「重新检测」。',
+      models: dbModels?.models || [{ value: '', label: '默认' }],
+    },
+    {
+      id: 'atomcode', installed: acInstalled, version: versionOf(acV), path: acInstalled ? cliShownPath(ac) : '',
+      status: !acInstalled ? 'missing' : acReady ? 'ready' : 'login', statusText: !acInstalled ? '未安装' : acReady ? '已登录' : '未登录',
+      note: !acInstalled ? '没找到 AtomCode。' : acReady ? '' : '还没登录：在终端运行 atomcode login，再点「重新检测」。',
+      models: [{ value: '', label: '默认（' + (acCfg.def || 'AtomCode 配置里的默认模型') + '）' }, ...acCfg.names.map((n) => ({ value: n, label: n }))],
+    },
+    {
+      id: 'agy', installed: agInstalled, version: versionOf(agV), path: agInstalled ? cliShownPath(ag) : '',
+      status: !agInstalled ? 'missing' : agReady ? 'ready' : 'login', statusText: !agInstalled ? '未安装' : agReady ? '已登录' : '未登录',
+      note: !agInstalled ? '没找到 Antigravity CLI（agy）。' : agReady ? '' : '还没登录：在终端运行 agy login，再点「重新检测」。',
+      models: AGY_MODELS,
+    },
+    {
+      id: 'claude', installed: clInstalled, version: versionOf(clV), path: clInstalled ? cliShownPath(cl) : '',
+      status: clInstalled ? 'ready' : 'missing', statusText: clInstalled ? '已安装' : '未安装',
+      note: clInstalled ? '' : '没找到 Claude Code。',
+      models: [{ value: '', label: 'Opus（Claude Code 默认）' }],
+    },
+  ];
+  ENGINE_CACHE = { at: Date.now(), list };
+  return list;
+}
+async function engineState(force = false) {
+  if (force) { CLI = null; ACMI = null; AGY = null; DOUBAO = null; ENGINE_CACHE = { at: 0, list: null }; }
+  const list = await detectEngines();
+  return {
+    engine: engineName(),
+    engines: ENGINE_META.map((m) => {
+      const f = list.find((x) => x.id === m.id) || {};
+      return { ...m, ...f, currentModel: currentModelOf(m.id) };
+    }),
+  };
+}
+// 设置页保存：切引擎、换模型；其他设置原样留着
+async function saveSettings(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  const s = settings();
+  const next = { ...s };
+  if (body.engine !== undefined) {
+    const e = typeof body.engine === 'string' ? body.engine.trim() : '';
+    if (!ENGINES.includes(e)) return json(res, 400, { error: 'engine' });
+    next.engine = e;
+  }
+  const e = typeof next.engine === 'string' && ENGINES.includes(next.engine) ? next.engine : ENGINE_DEFAULT;
+  if (body.model !== undefined) {
+    const key = MODEL_KEYS[e];
+    if (key) {
+      if (typeof body.model !== 'string' || body.model.length > 160) return json(res, 400, { error: 'model' });
+      const v = body.model.trim();
+      if (v) next[key] = v; else delete next[key];
+    }
+  }
+  try { writeJson(path.join(ROOT, 'settings.json'), next); }
+  catch (err) { return json(res, 500, { error: 'write', message: String(err?.message || err) }); }
+  return json(res, 200, { ok: true, engine: e, model: MODEL_KEYS[e] ? (next[MODEL_KEYS[e]] || '') : '' });
 }
 
 // ---------- atomcode ----------

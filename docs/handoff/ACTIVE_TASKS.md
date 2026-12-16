@@ -31,6 +31,14 @@
 
 ## 三、最近交接历史 (Recent Handoffs)
 
+### 📌 2026-12-16 — 设置页（右上角选本机 AI 命令行）
+- **交付目标**：首页和学习页右上角加入设置入口；`/settings/` 自动检测本机的豆包 CLI、AtomCode、Antigravity CLI、Claude Code 是否已安装/登录、版本、路径和可选模型；点卡片切引擎、选模型，自动写回 `settings.json` 且保留其他字段。
+- **涉及核心文件**：`settings.html`、`serve.mjs`（`/settings/`、`/api/engines`、`/api/settings`）、`home.html`、`template.html`、`schema.md`、`docs/design.md`、`AGENTS.md`。
+- **验证证据**：独立临时数据目录 + 4188 端口跑 Edge 调试协议端到端检查：390 手机宽与 1440 桌面宽无横向溢出；切 AtomCode / agy / 豆包均保存成功，模型选项与默认值正确，其他设置字段未丢；非法引擎返回 400；无头截图确认桌面/手机/首页/学习页显示正常。
+- **遗留待办**：第二步评估「类似 dsh 的 API 模型配置」；候选 CLI 补充见回复。
+
+---
+
 ### 📌 2026-12-15 — 豆包（MainAgent）(Windows 移植 + 项目初始化)
 - **交付目标**：把只支持 Mac 的 Vibe Learning 移植到 Windows，并把它接入本机所有 Agent 的用户级 skill；随后克隆到 `D:\Develop\Vibe-Learning` 作为唯一真源，按 project-init 建立治理层。
 - **涉及核心文件**：`serve.mjs`、`setup.mjs`、`SKILL.md`、`README.md`、`win/*`、`AGENTS.md`、`docs/decisions/01-adr-windows-port.md`、`docs/dev/windows-port.md`、`scripts/*`。
