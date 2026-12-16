@@ -505,7 +505,7 @@ async function ask(req, res, dir) {
 const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。';
 // 用哪个引擎：数据目录 settings.json 的 engine。没写就用 atomcode（本机 AtomCode，默认模型来自它自己的配置）。
 const ENGINE_DEFAULT = 'atomcode';
-const ENGINES = ['atomcode', 'claude'];
+const ENGINES = ['atomcode', 'agy', 'claude'];
 function engineName() {
   const e = settings().engine;
   return typeof e === 'string' && ENGINES.includes(e.trim()) ? e.trim() : ENGINE_DEFAULT;
@@ -601,7 +601,8 @@ function runAgent(opts) {
 // 按 settings.json 的 engine 分派；每个引擎自己拼参数、自己把流翻译成页面认得的三件事：
 // onDelta（一段文字）、onStatus（在查什么，之前说的话作废）、done（text 或 error）
 function startAgent(opts) {
-  return engineName() === 'claude' ? startClaude(opts) : startAtomcode(opts);
+  const e = engineName();
+  return e === 'claude' ? startClaude(opts) : e === 'agy' ? startAgy(opts) : startAtomcode(opts);
 }
 
 // ---------- atomcode ----------
@@ -710,6 +711,87 @@ function atomcodeStatus(name, input) {
   if (n.includes('write') || n.includes('edit') || n.includes('replace')) return '在存 ' + base(file);
   if (n.includes('command') || n.includes('shell') || n.includes('terminal')) return '在运行命令';
   return '在查资料';
+}
+
+// ---------- agy ----------
+// 本机的 agy（Gemini CLI）。没有 system prompt 参数，角色说明拼在提示词最前面；
+// 提示词走 stdin（不给 -p 时 agy 从标准输入读），不碰 Windows 命令行的长度上限。
+// 事件是 { event: 'step_update', step_update: { step_type, state, text_delta, tool_name, tool_info } }，
+// 最后一行 { event: 'result', result: { status, response, error } }。
+function startAgy({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+  const env = { ...process.env };
+  for (const k of SESSION_ENV) delete env[k];
+  const cli = agyCli();
+  const model = typeof settings().agyModel === 'string' ? settings().agyModel.trim() : '';
+  const effort = typeof settings().agyEffort === 'string' ? settings().agyEffort.trim() : '';
+  const wide = settings().readAnywhere === true;
+  const teach = tools !== 'none';
+  const child = spawn(cli.file, [
+    ...cli.pre,
+    '--output-format', 'stream-json',
+    '--dangerously-skip-permissions',
+    ...(model ? ['--model', model] : []),
+    ...(effort ? ['--effort', effort] : []),
+  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let text = '';
+  let stderr = '';
+  let name = model;
+  let settle;
+  const done = new Promise((r) => { settle = r; });
+  let over = false;
+  const finish = (o) => { if (!over) { over = true; settle(o); } };
+  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text }));
+  child.stdin.on('error', () => {});
+  child.stderr.on('data', (b) => { stderr = (stderr + b).slice(-4000); });
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    if (o.event === 'init') name = String(o.init?.model || name);
+    else if (o.event === 'step_update' && o.step_update) {
+      const su = o.step_update;
+      if (su.step_type === 'agent_response' && typeof su.text_delta === 'string' && su.text_delta) {
+        text += su.text_delta;
+        if (!over) onDelta(su.text_delta);
+      } else if (su.step_type === 'tool' && su.state === 'ACTIVE') {
+        // 它去查资料了：之前说的话作废，回答以查完之后的为准
+        text = '';
+        const p = su.tool_info && typeof su.tool_info === 'object' ? su.tool_info.parameters || {} : {};
+        const low = {};
+        for (const [k, v] of Object.entries(p)) low[k.toLowerCase()] = v;
+        if (!over) onStatus(atomcodeStatus(su.tool_name, low));
+      }
+    } else if (o.event === 'result' && o.result) {
+      const r = o.result;
+      if (r.status === 'SUCCESS') finish({ text: typeof r.response === 'string' && r.response ? r.response : text, model: name });
+      else finish({ error: errorCode(r.error || stderr), message: String(r.error || stderr || r.status || '').slice(-400), text });
+    }
+  });
+  child.on('close', () => {
+    if (over) return;
+    if (stderr.trim()) console.error(new Date().toISOString(), 'agy：', stderr.trim().slice(-800));
+    finish(text ? { text, model: name } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+  });
+  // 角色说明拼在最前面；开题（research）也用它，能上网、能读文件，写不写靠模型自己守规矩（和 atomcode 一样没有硬限制）
+  child.stdin.end(SYSTEM + (teach && !wide ? NARROW_SOFT : '') + '\n\n' + prompt);
+  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); if (IS_WIN) killTree(child.pid); else child.kill('SIGTERM'); } } };
+}
+
+// agy 在哪：settings.json 的 agyPath → PATH → 几个常见安装位置
+let AGY = null;
+function agyCli() {
+  if (AGY) return AGY;
+  const want = IS_WIN ? ['agy.exe', 'agy.cmd', 'agy.bat'] : ['agy'];
+  const dirs = String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  dirs.push(path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.agy', 'bin'), '/opt/homebrew/bin', '/usr/local/bin');
+  if (IS_WIN && process.env.LOCALAPPDATA) dirs.push(path.join(process.env.LOCALAPPDATA, 'agy', 'bin'), path.join(process.env.LOCALAPPDATA, 'Programs', 'agy', 'bin'));
+  const named = typeof settings().agyPath === 'string' ? settings().agyPath.trim() : '';
+  const cands = [named, ...dirs.flatMap((d) => want.map((n) => path.join(d, n)))].filter(Boolean);
+  const found = cands.find((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
+  const bin = found || want[0];
+  AGY = /\.(cmd|bat)$/i.test(bin)
+    ? { file: IS_WIN ? sysExe('cmd.exe') : (process.env.ComSpec || 'cmd.exe'), pre: ['/d', '/s', '/c', bin] }
+    : { file: bin, pre: [] };
+  return AGY;
 }
 
 // ---------- claude ----------
