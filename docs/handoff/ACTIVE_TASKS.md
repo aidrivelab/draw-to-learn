@@ -2,7 +2,7 @@
 
 > **文档状态**：`现行 📌`
 > **文档编号**：`docs/handoff/ACTIVE_TASKS.md`
-> **所属系统**：Vibe Learning 多 Agent 协同中心
+> **所属系统**：Draw to Learn 多 Agent 协同中心
 > **最后修订**：2026-12-15 | 修订 Agent: 豆包（MainAgent）
 
 ---
@@ -40,7 +40,7 @@
 ---
 
 ### 📌 2026-12-15 — 豆包（MainAgent）(Windows 移植 + 项目初始化)
-- **交付目标**：把只支持 Mac 的 Vibe Learning 移植到 Windows，并把它接入本机所有 Agent 的用户级 skill；随后克隆到 `D:\Develop\Vibe-Learning` 作为唯一真源，按 project-init 建立治理层。
+- **交付目标**：把只支持 Mac 的 Draw to Learn 移植到 Windows，并把它接入本机所有 Agent 的用户级 skill；随后克隆到 `D:\Develop\Vibe-Learning` 作为唯一真源，按 project-init 建立治理层。
 - **涉及核心文件**：`serve.mjs`、`setup.mjs`、`SKILL.md`、`README.md`、`win/*`、`AGENTS.md`、`docs/decisions/01-adr-windows-port.md`、`docs/dev/windows-port.md`、`scripts/*`。
 - **验证证据**：服务/页面/API/开题/流式/删除/启动器全部实测通过；真实模型回答待网关或 ARK key。
 - **遗留待办**：见下方 Backlog。

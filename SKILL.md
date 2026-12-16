@@ -1,17 +1,17 @@
 ---
 name: vibe-learning
-description: 打开 Vibe Learning：一个在本机网页里学东西的小程序，问一句，AI 边讲边画一张图讲给你听。Mac 和 Windows 都能跑。用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「我想学 X」「用 Vibe Learning 学 X」「Vibe Learning 怎么用」「更新 Vibe Learning」「让 Vibe Learning 能读我电脑上的文件」「Vibe Learning 打不开 / 报错」「卸载 Vibe Learning」时使用。
+description: 打开 Draw to Learn：一个在本机网页里学东西的小程序，问一句，AI 边讲边画一张图讲给你听。Mac 和 Windows 都能跑。用户说「/vibe-learning」「打开 Draw to Learn」「打开学习页」「我想学 X」「用 Draw to Learn 学 X」「Draw to Learn 怎么用」「更新 Draw to Learn」「让 Draw to Learn 能读我电脑上的文件」「Draw to Learn 打不开 / 报错」「卸载 Draw to Learn」时使用。
 ---
 
-# Vibe Learning
+# Draw to Learn
 
 这个 skill 所在的文件夹（上面写的 Base directory，一般是 `~/.claude/skills/vibe-learning` 或 `~/.agents/skills/vibe-learning`）就是整个程序。学是在浏览器的网页里学，Claude Code 只负责打开、更新、修问题。跟用户说话用中文、用大白话，不讲技术细节，除非他问。
 
-下面的命令里，`$VL` 指这个文件夹。**先看平台**：Windows 用 `node "$VL/serve.mjs"` 起服务、用桌面快捷方式打开；Mac 走 `open -a "Vibe Learning"`。
+下面的命令里，`$VL` 指这个文件夹。**先看平台**：Windows 用 `node "$VL/serve.mjs"` 起服务、用桌面快捷方式打开；Mac 走 `open -a "Draw to Learn"`。
 
 ## 打开
 
-Windows（本机已装好，桌面和开始菜单里都有「Vibe Learning」）：
+Windows（本机已装好，桌面和开始菜单里都有「Draw to Learn」）：
 
 ```
 node "$VL/serve.mjs"
@@ -26,7 +26,7 @@ curl.exe -s --noproxy '*' http://127.0.0.1:4178/__vl
 Mac：
 
 ```
-open -a "Vibe Learning"
+open -a "Draw to Learn"
 ```
 
 找不到这个应用，运行 `node "$VL/setup.mjs"` 重新做图标、打开首页（没有 `node` 命令，就用 `~/.vibe-learning/_node/bin/node`）。
@@ -74,7 +74,7 @@ Windows：重新下载这个仓库，覆盖 `$VL`（学习记录在 `~/.vibe-lea
 
 ## 卸载
 
-先 `node "$VL/serve.mjs" stop`，再删掉桌面和开始菜单里的「Vibe Learning」快捷方式（Mac 上是「应用程序」里的 `Vibe Learning.app` 和桌面上的快捷方式）、`~/.vibe-learning/open.vbs` 和 `$VL` 这个文件夹。学习记录在 `~/.vibe-learning/`，要不要删问他。
+先 `node "$VL/serve.mjs" stop`，再删掉桌面和开始菜单里的「Draw to Learn」快捷方式（Mac 上是「应用程序」里的 `Draw to Learn.app` 和桌面上的快捷方式）、`~/.vibe-learning/open.vbs` 和 `$VL` 这个文件夹。学习记录在 `~/.vibe-learning/`，要不要删问他。
 
 ## 改它 / Windows 版改了什么
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<title>设置 · Vibe Learning</title>
+<title>设置 · Draw to Learn</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -258,7 +258,7 @@ h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 
       S.loading = false;
     } catch {
       S.loading = false;
-      S.error = location.protocol === 'file:' ? '没连上本机服务。' : '没连上本机服务，请确认 Vibe Learning 正在运行。';
+      S.error = location.protocol === 'file:' ? '没连上本机服务。' : '没连上本机服务，请确认 Draw to Learn 正在运行。';
     }
     $('recheck').classList.remove('spinning');
     render();

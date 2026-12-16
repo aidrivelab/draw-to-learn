@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Vibe Learning：在本机打开学习页。一个只给这台电脑用的小服务。
+// Draw to Learn：在本机打开学习页。一个只给这台电脑用的小服务。
 // 用法：
 //   node serve.mjs [项目]     服务没在跑就先在后台启动，再用浏览器打开首页（写了项目就打开那个项目）
 //   node serve.mjs stop       关掉服务
@@ -86,7 +86,7 @@ async function open(slug) {
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
   launchBrowser(url);
-  console.log(`Vibe Learning：${url}`);
+  console.log(`Draw to Learn：${url}`);
 }
 
 // 用系统默认浏览器打开：Mac 用 open，Windows 用 start（经 cmd），Linux 用 xdg-open
@@ -149,7 +149,7 @@ function serve() {
     console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 被占用了` : e);
     process.exit(1);
   });
-  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（数据目录 ${ROOT}）`));
+  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} Draw to Learn 已启动：${BASE}/（数据目录 ${ROOT}）`));
 }
 
 async function handle(req, res) {
@@ -529,7 +529,7 @@ const CLAUDE_TOOLS = {
   research: ['Read,Grep,Glob,WebSearch,WebFetch', 'WebSearch,WebFetch'],
 };
 const READ_ANYWHERE = 'Read,Grep,Glob';
-const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」。';
+const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Claude Code 里说「让 Draw to Learn 能读我电脑上的文件」。';
 // atomcode 没有按工具收权限的命令行参数（-y 就是全放开），所以对它只能说「待在项目文件夹里」，做不到硬限制
 const NARROW_SOFT = '\n\n这个学习项目就在当前文件夹里，材料也写在用户消息里：找东西先在这里找，别去翻学习者电脑上别的地方。';
 // 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件
@@ -543,7 +543,7 @@ function claudeEnv() {
   const s = readJson(path.join(dir, 'settings.json'));
   return s && typeof s === 'object' && s.env && typeof s.env === 'object' ? s.env : {};
 }
-// 数据目录 settings.json 里的 env：只给 Vibe Learning 用，换网关、换模型不动全局 Claude Code
+// 数据目录 settings.json 里的 env：只给 Draw to Learn 用，换网关、换模型不动全局 Claude Code
 function vlEnv() {
   const e = settings().env;
   return e && typeof e === 'object' && !Array.isArray(e) ? e : {};

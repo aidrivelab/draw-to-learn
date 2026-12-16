@@ -29,7 +29,7 @@
 ## 三、Windows 上的配置文件
 
 ```json
-// ~/.vibe-learning/settings.json（可选，只影响 Vibe Learning）
+// ~/.vibe-learning/settings.json（可选，只影响 Draw to Learn）
 {
   "readAnywhere": false,
   "claudePath": "C:\\path\\to\\claude.exe",

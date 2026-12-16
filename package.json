@@ -1,12 +1,12 @@
 {
-  "name": "vibe-learning",
+  "name": "draw-to-learn",
   "version": "1.0.0",
-  "description": "Vibe Learning：问一句，AI 边讲边画一张图讲给你听。在本机运行，用你自己的 Claude Code。本仓库含 Windows 移植（上游仅支持 macOS）。",
+  "description": "Draw to Learn：问一句，AI 边讲边画一张图讲给你听。在本机运行，用你自己的 AI 命令行（AtomCode / agy / 豆包 CLI / Claude Code）。基于 Tasihi89/vibe-learning 改造，支持 Windows。",
   "type": "module",
   "private": true,
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/Tasihi89/vibe-learning.git" },
-  "bin": { "vibe-learning": "serve.mjs" },
+  "repository": { "type": "git", "url": "https://github.com/aidrivelab/draw-to-learn.git" },
+  "bin": { "draw-to-learn": "serve.mjs" },
   "scripts": {
     "start": "node serve.mjs",
     "stop": "node serve.mjs stop",

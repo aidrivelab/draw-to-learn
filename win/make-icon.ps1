@@ -1,4 +1,4 @@
-# 生成 Vibe Learning 的 Windows 图标：win/icon.ico（多尺寸，PNG 内嵌）
+# 生成 Draw to Learn 的 Windows 图标：win/icon.ico（多尺寸，PNG 内嵌）
 # 用法：pwsh -File win/make-icon.ps1
 # 画的是「一张图」：深蓝底 + 三个连起来的节点，中间一个是亮的。
 

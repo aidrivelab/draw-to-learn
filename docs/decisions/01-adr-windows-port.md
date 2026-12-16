@@ -2,7 +2,7 @@
 
 > **文档状态**：`现行 📌`
 > **文档编号**：`docs/decisions/01-adr-windows-port.md`
-> **所属系统**:Vibe Learning
+> **所属系统**:Draw to Learn
 > **决策日期**：2026-12-15 | 决策 Agent: 豆包（MainAgent）
 
 ---
@@ -16,7 +16,7 @@
 ## 2. 决策方案
 
 1. **平台差异收敛到 4 个函数**：`serve.mjs` 的 `launchBrowser()`（Windows 走 `System32\cmd.exe /c start`，失败退 `explorer.exe`）、`killTree()`（`taskkill /T /F` 绝对路径）、`claudeCli()`（`claudePath` 配置 → PATH → WinGet 链接目录 → WinGet 包目录；`.cmd/.bat` 经 `cmd.exe` 启动）；`setup.mjs` 的 `setupWindows()`（生成 `~/.vibe-learning/open.vbs`、桌面＋开始菜单 `.lnk`、图标）。业务逻辑不写 `process.platform`。
-2. **环境变量三层合并**：`process.env` < `~/.claude/settings.json` 的 `env`（`--safe-mode` 不读它，不补就会去打官方地址） < `~/.vibe-learning/settings.json` 的 `env`（只对 Vibe Learning 生效，换网关、换模型不动全局 Claude Code）。
+2. **环境变量三层合并**：`process.env` < `~/.claude/settings.json` 的 `env`（`--safe-mode` 不读它，不补就会去打官方地址） < `~/.vibe-learning/settings.json` 的 `env`（只对 Draw to Learn 生效，换网关、换模型不动全局 Claude Code）。
 3. **模型与思考力度可配**：`settings.json` 的 `model`、`effort` 覆盖默认的 `opus` / `high`；`effort` 写 `none` 或空串则不传 `--effort`，兼容不支持该参数的兼容网关。
 4. **本仓库（`D:\Develop\Vibe-Learning`）是唯一真源**：`~/.agents/skills/vibe-learning` 及各 Agent 的 `skills\vibe-learning` 都是指向它的目录联接（Junction）。改代码只改这里，一路同步到所有 Agent，不需要再手工复制。
 5. **治理层按 project-init 落地**：主目录只协调、施工进 Git worktree，完工必须整体提交并在干净 worktree 验收（`scripts/` 三个脚本）。看板在 `docs/handoff/ACTIVE_TASKS.md`。

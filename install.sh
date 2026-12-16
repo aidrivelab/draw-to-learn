@@ -1,13 +1,13 @@
 #!/bin/bash
-# Vibe Learning：安装，或者更新到最新（只支持 Mac）。
+# Draw to Learn：安装，或者更新到最新（只支持 Mac）。
 #
-#   curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/aidrivelab/draw-to-learn/main/install.sh | bash
 #
 # 做的事：
 #   1. 确认这台 Mac 上装了 Claude Code
 #   2. 把程序放到 ~/.claude/skills/vibe-learning/（它同时是一个 Claude Code skill，打 /vibe-learning 就能用）
 #   3. 找一个 18 版以上的 Node；没有就下载官方的一份，只放在 ~/.vibe-learning/_node/，不动系统
-#   4. 运行 setup.mjs：在「应用程序」里做 Vibe Learning 图标、桌面放一个快捷方式、打开首页
+#   4. 运行 setup.mjs：在「应用程序」里做 Draw to Learn 图标、桌面放一个快捷方式、打开首页
 # 学习记录在 ~/.vibe-learning/，更新时不动。
 #
 # 测试用的环境变量（平时不用）：VIBE_LEARNING_SOURCE（从本地文件夹装，不下载）、VIBE_LEARNING_DIR（装到哪）、
@@ -17,7 +17,7 @@ set -euo pipefail
 # 整个脚本包在 main 里：用 curl … | bash 运行时，bash 先读完整个脚本再执行
 main() {
 
-  REPO="Tasihi89/vibe-learning"
+  REPO="aidrivelab/draw-to-learn"
   BRANCH="main"
   DIR="${VIBE_LEARNING_DIR:-$HOME/.claude/skills/vibe-learning}"
   DATA="${VIBE_LEARNING_HOME:-$HOME/.vibe-learning}"
@@ -26,7 +26,7 @@ main() {
   step() { printf '\n▶ %s\n' "$*"; }
   fail() { printf '\n✗ 没装好：%s\n' "$*" >&2; exit 1; }
 
-  [ "$(uname -s)" = "Darwin" ] || fail "Vibe Learning 目前只支持 Mac。"
+  [ "$(uname -s)" = "Darwin" ] || fail "Draw to Learn 目前只支持 Mac。"
 
   # ---------- 1. Claude Code ----------
   step "检查 Claude Code"
@@ -40,10 +40,10 @@ main() {
   echo "  找到了：$CLAUDE"
 
   # ---------- 2. 程序 ----------
-  step "下载 Vibe Learning"
+  step "下载 Draw to Learn"
   mkdir -p "$(dirname "$DIR")"
   if [ -e "$DIR" ] && [ ! -f "$DIR/serve.mjs" ]; then
-    fail "$DIR 已经有别的东西了（不是 Vibe Learning）。挪走它再运行一次。"
+    fail "$DIR 已经有别的东西了（不是 Draw to Learn）。挪走它再运行一次。"
   fi
   can_git() { /usr/bin/xcode-select -p >/dev/null 2>&1 && command -v git >/dev/null 2>&1; }
   if [ -n "${VIBE_LEARNING_SOURCE:-}" ]; then
@@ -85,7 +85,7 @@ main() {
     got=""
     # 官方源连不上时，换国内的镜像（内容一样，下面会对校验码）
     for base in "https://nodejs.org/dist/latest-v$NODE_MAJOR.x" "https://npmmirror.com/mirrors/node/latest-v$NODE_MAJOR.x"; do
-      echo "  没有合适的 Node，从 $(echo "$base" | cut -d/ -f3) 下载一份（只给 Vibe Learning 用）"
+      echo "  没有合适的 Node，从 $(echo "$base" | cut -d/ -f3) 下载一份（只给 Draw to Learn 用）"
       sums="$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --max-time 60 "$base/SHASUMS256.txt")" || continue
       file="$(printf '%s\n' "$sums" | awk -v a="darwin-$ARCH.tar.gz" '$2 ~ a"$" {print $2; exit}')"
       want="$(printf '%s\n' "$sums" | awk -v f="$file" '$2 == f {print $1; exit}')"

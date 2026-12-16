@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 在 Mac 上做一个「Vibe Learning.app」：双击它，和在终端里运行 node serve.mjs 一样，
+// 在 Mac 上做一个「Draw to Learn.app」：双击它，和在终端里运行 node serve.mjs 一样，
 // 服务没开就在后台开起来，再在浏览器里打开首页。它自己没有窗口。
 // 用法：node mac/make-app.mjs [放在哪个文件夹]（默认 /Applications，写不进去就放 ~/Applications）
 // 应用里记着 node 和这个项目的位置，还有现在终端里的 PATH（从程序坞、启动台打开的应用拿不到终端的 PATH，
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
-const NAME = 'Vibe Learning';
+const NAME = 'Draw to Learn';
 const ID = 'local.visual-learning';
 const ENV = ['VIBE_LEARNING_HOME', 'VIBE_LEARNING_PORT', 'VISUAL_LEARNING_HOME', 'VISUAL_LEARNING_PORT'];
 
