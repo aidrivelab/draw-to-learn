@@ -44,7 +44,7 @@
 | `answer-spec.md` | 回答格式：页面上的 AI 每次都照它答 |
 | `topic-spec.md` | 开题：新项目建好后，后台的 AI 照它起标题、写底稿、想接着问的问题 |
 | `schema.md` | 数据目录、`topic.json`、`data/qa/` 的格式 |
-| `check.mjs` | `node check.mjs <项目目录>`：查数据格式，再用无头 Chrome 打开学习页，宽屏、中等窗口、大屏、手机各一次，把各项交互都点一遍 |
+| `check.mjs` | `node check.mjs <项目目录>`：查数据格式，再用无头浏览器（Chrome/Edge，`findBrowser()` 查找，`CHROME` 环境变量可覆盖）打开学习页，宽屏、中等窗口、大屏、手机各一次，把各项交互都点一遍 |
 | `e2e.mjs` | `node e2e.mjs <服务地址> <一句话> <截图目录>`：用 Chrome 调试协议按真实时间走一遍「首页写一句话 → 跳进新项目 → 等回答写完」，会真的花一次回答的额度 |
 | `mac/make-app.mjs` | `node mac/make-app.mjs [文件夹]`：做「Draw to Learn.app」，点它等于运行 `node serve.mjs`。应用里记着 node、这个文件夹的位置和做的时候的 PATH；每次打开从登录 shell 里取代理设置交给 claude。名字不要改：改了，用户桌面上的快捷方式会失效 |
 | `mac/icon.svg`、`mac/icon.icns` | 应用的图标。改了 `icon.svg`，用无头 Chrome 截成 1024 的透明 PNG，`sips` 缩成各个尺寸，`iconutil` 生成 `icon.icns`。图里不要自带阴影，系统会加 |
@@ -83,7 +83,7 @@
 
 - 打开：双击桌面「Draw to Learn」（生成物在 `~/.vibe-learning/open.vbs`），命令行等价 `node serve.mjs`；关闭 `node serve.mjs stop`。
 - 平台差异只允许出现在三处：`serve.mjs` 的 `launchBrowser()`、`killTree()`、`claudeCli()`，`setup.mjs` 的 `setupWindows()`。新增改动不要往业务逻辑里塞 `process.platform` 判断。
-- 无头截图用 Edge：`"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --screenshot=<文件> --window-size=1440,900 <地址>`。
+- 无头截图用 Edge（`check.mjs`/`e2e.mjs` 走 `findBrowser()`，找不到时明确提示；`CHROME`/`BROWSER` 环境变量可指定路径）：`"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --screenshot=<文件> --window-size=1440,900 <地址>`。
 - 测服务用独立数据目录和端口，别动学习者真实数据：`$env:VIBE_LEARNING_HOME='<临时目录>'; $env:VIBE_LEARNING_PORT=4188; node serve.mjs run`。
 
 ## 多 Agent 协作与验收（治理层）

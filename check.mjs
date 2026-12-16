@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { renderTopic, checkTopic, HERE } from './render.mjs';
+import { renderTopic, checkTopic, HERE, findBrowser } from './render.mjs';
 
 const dir = path.resolve(process.argv[2] ?? '.');
 const lint = checkTopic(dir);
@@ -23,14 +23,9 @@ if (lint.errors.length) {
 }
 // 页面从本机服务的 /_vendor/ 取开源库；这里用 file:// 打开，换成 vendor/ 的文件地址
 const pageHtml = renderTopic(dir).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
-const chrome = process.env.CHROME || [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-].find((p) => fs.existsSync(p));
+const chrome = findBrowser();
 if (!chrome) {
-  console.error('找不到 Chrome。装好 Chrome，或者用环境变量 CHROME 指定路径。');
+  console.error('找不到 Chrome 或 Edge。装好任一浏览器，或者用环境变量 CHROME 指定可执行文件路径。');
   process.exit(1);
 }
 
@@ -42,6 +37,9 @@ const fixture = {
   qmarks: [{ start: 1, end: 5, text: '排版检查' }],
   blocks: [
     { t: 'text', md: '一句话回答，带 **加粗** 和 `代码`。' },
+    { t: 'text', md: '行内公式 $E = mc^2$ 在这里；价格 ¥100 和 $5 是货币，不当公式。' },
+    { t: 'text', md: '独立公式：$$\\int_0^1 x\\,dx = \\frac{1}{2}$$ 看完。' },
+    { t: 'text', md: '坏公式回退成原文：$\\frac{1}$ 不丢字。' },
     // 自己画的图：带箭头 marker（id 会被改名）、一段混进来的脚本和外部图片（要被去掉）
     { t: 'view', kind: 'draw', title: '自己画的图', alt: '两个框，一个箭头', svg: '<svg viewBox="0 0 720 200" width="720" height="200"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs><rect x="20" y="60" width="200" height="80" rx="10" style="fill:var(--accent-soft);stroke:var(--accent)"/><text x="120" y="106" text-anchor="middle" font-size="16">你的电脑</text><line x1="220" y1="100" x2="480" y2="100" style="stroke:var(--accent);stroke-width:2" marker-end="url(#arrow)"/><rect x="480" y="60" width="220" height="80" rx="10" style="fill:var(--sheet);stroke:var(--ink-3)"/><text x="590" y="106" text-anchor="middle" font-size="16">claude.ai</text><script>window.__BAD = 1</script><image href="http://example.com/x.png" x="0" y="0" width="10" height="10"/><rect onclick="window.__BAD = 2" x="0" y="0" width="5" height="5"/></svg>' },
     { t: 'view', kind: 'tree', title: '组成', root: { name: '一个很长很长的根节点名字用来测试换行', note: '一句很长的说明文字，看看会不会把框撑破，再长一点再长一点', children: [{ name: '子一', note: '说明', mark: true }, { name: '子二', children: [{ name: '孙一' }, { name: '孙二' }] }] } },
@@ -64,6 +62,10 @@ const fixture = {
     { t: 'view', kind: 'steps', title: '一张图分几页亮', alt: '三页', steps: [{ md: '第一页只有底子' }, { md: '第二页多出一个框，外面亮一圈' }, { md: '第三页再多一个框，亮的那圈没了' }], svg: '<svg viewBox="0 0 720 120"><rect x="20" y="20" width="200" height="80" rx="10" style="fill:var(--accent-soft)"/><g data-step="2"><rect x="260" y="20" width="200" height="80" rx="10" style="fill:var(--sheet);stroke:var(--ink-3)"/></g><rect data-step="2-2" x="255" y="15" width="210" height="90" rx="12" style="fill:none;stroke:var(--marker);stroke-width:4"/><g data-step="3"><rect x="500" y="20" width="200" height="80" rx="10" style="fill:var(--marker)"/></g></svg>' },
     // 边讲边画：每页的话画在图里（data-say），上面不放说明；翻过去以后变淡
     { t: 'view', kind: 'steps', title: '边讲边画', alt: '三页，话在图里', steps: [{ say: '第一页的话' }, { say: '第二页的话' }, { say: '第三页的话' }], svg: '<svg viewBox="0 0 600 120"><g data-say="1"><text x="20" y="30">第一页的话</text></g><g data-step="2"><rect x="300" y="40" width="120" height="30" rx="6" style="fill:var(--accent-soft)"/></g><g data-say="2"><text x="20" y="60">第二页的话</text></g><g data-say="3"><text x="20" y="90">第三页的话</text></g></svg>' },
+    // 边讲边画同位：两页的话画在同一坐标，翻页时前页那句要藏起来，不能叠字
+    { t: 'view', kind: 'steps', title: '边讲边画同位', alt: '两页，话叠在同一位置', steps: [{ say: '同位第一句' }, { say: '同位第二句' }], svg: '<svg viewBox="0 0 600 120"><g data-say="1"><text x="20" y="60">同位第一句</text></g><g data-say="2"><text x="20" y="60">同位第二句</text></g></svg>' },
+    // 带未转义 & 的图：模型漏转义时文字也要画出来
+    { t: 'view', kind: 'draw', title: '带 & 的图', alt: '文字里有 &', svg: '<svg viewBox="0 0 400 120"><text x="20" y="60">A & B 与 C</text></svg>' },
     { t: 'img', items: [{ src: 'media/样例.jpg', caption: '一张截图的说明，长一点看看换行' }, { src: 'media/样例二.jpg', caption: '第二张' }] },
     { t: 'fold', kind: 'quiz', title: 'Q1　一道自测题，题目比较长，看看折起来的时候怎么换行', md: '答案。' },
   ],
@@ -75,6 +77,8 @@ const notes = [
   { id: 'zz-n2', at: '9999-01-03T00:00:00Z', q: '在备注里追问', thread: 'zz-t1', blocks: [{ t: 'text', md: '追问的回答。' }, { t: 'view', kind: 'flow', actors: [{ id: 'a', name: '浏览器' }, { id: 'b', name: '家里的路由器' }], steps: [{ title: '交给路由器', from: 'a', to: 'b' }, { title: '查路由表', at: 'b' }] },
     { t: 'view', kind: 'steps', title: '卡片里边讲边画', alt: '两页，话在图里', steps: [{ say: '卡片第一页' }, { say: '卡片第二页' }], svg: '<svg viewBox="0 0 300 80"><g data-say="1"><text x="10" y="30">卡片第一页</text></g><g data-say="2"><text x="10" y="60">卡片第二页</text></g></svg>' }] },
   { id: 'zz-n3', at: '9999-01-04T00:00:00Z', q: '备注的备注', thread: 'zz-t2', anchor: { qa: 'zz-n1', start: 0, end: 4, text: '备注卡片' }, blocks: [{ t: 'text', md: '更深一层。' }] },
+  // 锚点落在自己画的图里：图上的词要垫底色块（rect.cm-bg），点击仍能开出这张卡片
+  { id: 'zz-n4', at: '9999-01-05T00:00:00Z', q: '图里这个词是什么意思', thread: 'zz-t3', anchor: { qa: 'zz-check', start: 0, end: 4, text: '你的电脑' }, blocks: [{ t: 'text', md: '备注里的回答。' }] },
 ];
 // 一页复述：复述的是样例回答，第一个回答画了两张图（第二张收进了思维模型），后面追问过一次
 const tinySvg = (label) => '<svg viewBox="0 0 720 160"><rect x="20" y="40" width="300" height="80" rx="10" style="fill:var(--accent-soft);stroke:var(--accent)"/><text x="170" y="86" text-anchor="middle" font-size="16">' + label + '</text></svg>';
@@ -155,6 +159,27 @@ const runner = `<script>
       for (const m of svg.querySelectorAll('[marker-end]')) { const id = (m.getAttribute('marker-end').match(/#([^)]+)/) || [])[1]; if (!id || !svg.querySelector('[id="' + id + '"]')) out.push({ where, kind: '画的图里箭头找不到', detail: id || '' }); }
       if (svg.getBoundingClientRect().width > svg.closest('.view-fig').getBoundingClientRect().width + 2) out.push({ where, kind: '画的图比回答区宽', detail: '' });
     }
+    // 公式：行内/独立公式都用 KaTeX 画出来；坏公式回退成原文；货币文本不被包进公式
+    const streamBox = document.getElementById('stream');
+    if (where === '学习流') {
+      if (!streamBox.querySelector('.md .katex:not(.katex-display)')) out.push({ where: '学习流', kind: '行内公式没渲染', detail: '' });
+      if (!streamBox.querySelector('.katex-display')) out.push({ where: '学习流', kind: '独立公式没渲染', detail: '' });
+      if (![...streamBox.querySelectorAll('.md code')].some((c) => /frac\{1\}/.test(c.textContent || ''))) out.push({ where: '学习流', kind: '坏公式没回退成原文', detail: '' });
+      if ([...streamBox.querySelectorAll('.katex')].some((k) => /¥100|\$5/.test(k.textContent || ''))) out.push({ where: '学习流', kind: '货币文本被当成了公式', detail: '' });
+    }
+    // 图里被追问的词：字下面要有垫底的 rect.cm-bg
+    for (const tsp of streamBox.querySelectorAll('tspan.cm')) {
+      const textEl = tsp.parentElement;
+      if (!textEl || !textEl.querySelector(':scope > rect.cm-bg')) out.push({ where: '学习流', kind: '图里锚点没有垫底色块', detail: textEl ? textEl.textContent : '' });
+    }
+    // 边讲边画同位：同一页可见的几句话不能叠在同一坐标（宽、高交集都 >3px）
+    for (const st of streamBox.querySelectorAll('.st.says')) {
+      const vis = [...st.querySelectorAll('.st-pic [data-say]:not(.st-off)')];
+      for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+        const a = vis[i].getBoundingClientRect(), b = vis[j].getBoundingClientRect();
+        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) out.push({ where: '学习流', kind: '边讲边画的话叠在一起', detail: text(vis[i]) + ' / ' + text(vis[j]) });
+      }
+    }
     if (window.__BAD) out.push({ where, kind: '画的图里的脚本跑起来了', detail: '' });
     pageScroll(where);
   }
@@ -227,11 +252,29 @@ const runner = `<script>
         if (k) st.querySelector('[data-stmove="1"]').click();
         if (said() !== want[k]) out.push({ where: '边讲边画', kind: '第 ' + (k + 1) + ' 页的话不对', detail: '应该' + want[k] + '，实际' + said() });
       }
-      // 停在第 2 页，侧栏卡片里的那张也翻到第 2 页：看重画（标记、点「问 Claude」）后还在不在
+      // 停在第 2 页，侧栏卡片里的那张也翻到第 2 页：看重画（标记、点「问 AI」）后还在不在
       st.querySelector('[data-stgo="1"]').click();
       const cst = cardSays();
       if (!cst) out.push({ where: '边讲边画', kind: '侧栏卡片里的一步步的图没画出来', detail: '' });
       else cst.querySelector('[data-stgo="1"]').click();
+    },
+    () => {
+      // 边讲边画同位：每个 says 块逐页翻，同一页可见的几句话不能叠在同一坐标（宽、高交集都 >3px）；看完翻回原来那页
+      for (const st of [...document.querySelectorAll('#main .st.says')]) {
+        const frames = [...st.querySelectorAll('.st-frame')];
+        const orig = frames.findIndex((f) => f.classList.contains('on'));
+        const move = st.querySelector('[data-stmove="1"]');
+        for (let k = 0; k < frames.length; k++) {
+          const vis = [...st.querySelectorAll('.st-pic [data-say]:not(.st-off)')];
+          for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+            const a = vis[i].getBoundingClientRect(), b = vis[j].getBoundingClientRect();
+            if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) out.push({ where: '边讲边画', kind: '话叠在一起', detail: text(vis[i]) + ' / ' + text(vis[j]) });
+          }
+          if (k < frames.length - 1 && move) move.click();
+        }
+        const back = st.querySelector('[data-stgo="' + orig + '"]');
+        if (back) back.click();
+      }
     },
     () => {
       // 一步步的图：「下一步」翻到第二张，「上一步」在第一张时藏着
@@ -306,7 +349,7 @@ const runner = `<script>
       const n = sample().querySelectorAll('mark.hl').length;
       bar.querySelector('[data-sb="mark"]').click();
       if (sample().querySelectorAll('mark.hl').length <= n) out.push({ where: '选中', kind: '点「标记」没标上', detail: '' });
-      // 在图里选中一段，问 Claude：侧栏出一张新卡片，带输入框
+      // 在图里选中一段，问 AI：侧栏出一张新卡片，带输入框
       const el = sample().querySelector('.v-cause .ca-n');
       select(el.firstChild, 0, el.firstChild, el.firstChild.data.length);
     },
@@ -318,9 +361,9 @@ const runner = `<script>
       const bar = document.getElementById('selbar');
       if (bar.hidden) { out.push({ where: '选中', kind: '在图里选中文字后没出工具条', detail: '' }); return; }
       bar.querySelector('[data-sb="note"]').click();
-      saysKept('点「问 Claude」以后');
+      saysKept('点「问 AI」以后');
       const card = document.querySelector('#rail .card.on');
-      if (!card || !card.querySelector('.card-input') || document.activeElement !== card.querySelector('.card-input')) out.push({ where: '选中', kind: '点「问 Claude」后侧栏没出新备注、或输入框没聚焦', detail: '' });
+      if (!card || !card.querySelector('.card-input') || document.activeElement !== card.querySelector('.card-input')) out.push({ where: '选中', kind: '点「问 AI」后侧栏没出新备注、或输入框没聚焦', detail: '' });
       if (cardsOverlap()) out.push({ where: '选中', kind: '新备注和别的卡片叠在一起', detail: '' });
       // 单击侧栏的卡片：展开成整页
       const c1 = document.querySelector('#rail .card[data-t="zz-t1"]');
@@ -449,7 +492,7 @@ const runner = `<script>
     () => {
       const bar = document.getElementById('selbar');
       if (bar.hidden) { out.push({ where: '标记', kind: '在问题里选中文字后没出工具条', detail: '' }); return; }
-      if (bar.querySelector('[data-sb="note"]')) out.push({ where: '标记', kind: '问题里的工具条不该有「问 Claude」', detail: '' });
+      if (bar.querySelector('[data-sb="note"]')) out.push({ where: '标记', kind: '问题里的工具条不该有「问 AI」', detail: '' });
       const n = question().querySelectorAll('mark.hl').length;
       bar.querySelector('[data-sb="mark"]').click();
       if (question().querySelectorAll('mark.hl').length <= n) out.push({ where: '标记', kind: '在问题里点「标记」没标上', detail: '' });

@@ -67,7 +67,7 @@ node setup.mjs
 $env:VIBE_LEARNING_HOME='<临时目录>'; $env:VIBE_LEARNING_PORT=4188; node serve.mjs run
 ```
 
-无头截图：`"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --screenshot=<文件> --window-size=1440,900 http://127.0.0.1:4178/`
+无头截图：Windows 默认找 Edge（`msedge.exe`），mac/linux 沿用 Chrome/Chromium 路径；`check.mjs`、`e2e.mjs` 共用 `render.mjs` 的 `findBrowser()`，环境变量 `CHROME`/`BROWSER` 可覆盖。示例：`"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --screenshot=<文件> --window-size=1440,900 http://127.0.0.1:4178/`
 
 ## 五、实测记录（2026-12-15）
 

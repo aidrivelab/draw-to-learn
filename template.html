@@ -191,11 +191,14 @@ button.trail-i:hover { color: var(--accent); }
 .send.stop { background: var(--ink); color: var(--sheet); }
 #ask-status { margin-top: 6px; }
 
-/* ---------- 选中一段：问 Claude、标记 ---------- */
+/* ---------- 选中一段：问 AI、标记 ---------- */
 mark.hl { background: var(--marker); color: var(--marker-ink); border-radius: 2px; cursor: pointer; }
 tspan.hl { fill: var(--r-causes); font-weight: 700; cursor: pointer; }
 tspan.cm { text-decoration: underline; cursor: pointer; }
 tspan.cm.on { fill: var(--accent); }
+/* 图里被追问的词：字下面垫一块不透明圆角底色，不遮字；激活时底色加深。不用半透明，免得和图原有底色混脏 */
+rect.cm-bg { fill: color-mix(in srgb, var(--accent) 15%, var(--sheet)); pointer-events: none; }
+rect.cm-bg.on { fill: color-mix(in srgb, var(--accent) 34%, var(--sheet)); }
 .selbar { position: fixed; z-index: 50; display: flex; gap: 2px; padding: 4px; background: var(--ink); border-radius: 10px; box-shadow: var(--shadow); }
 .selbar button { border: 0; background: transparent; color: var(--paper); font-size: 13.5px; padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .selbar button:hover { background: color-mix(in srgb, var(--paper) 16%, transparent); }
@@ -461,6 +464,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
 /* formula：公式 */
 .fm { overflow-x: auto; font-size: 1.15em; padding: 6px 0; text-align: center; }
+/* 正文里的公式：宽的独立公式横向滚动，不撑破回答区 */
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.katex-display > .katex { white-space: nowrap; }
 .fm-parts { margin: 0; display: grid; gap: 4px; font-size: 14px; }
 .fm-parts div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
 .fm-parts dt { text-align: right; font-family: var(--f-mono); }
@@ -634,12 +640,60 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       else if (/url\(\s*['"]?(?!#)/i.test(v)) data.keepAttr = false;
     });
   }
+  // 公式占位：先把代码段和公式摘出来占位，Markdown 跑完再放回；占位符用控制字符，Markdown 不会改动
+  const K_CODE = (i) => '\u0001C' + i + '\u0002';
+  const K_MATH = (i) => '\u0001M' + i + '\u0002';
+  const SANITIZE_MATH = { ADD_TAGS: ['math', 'annotation', 'semantics'], ADD_ATTR: ['encoding'] };
+  // 用 KaTeX 渲染一段 TeX；坏公式回退成原文 <code>，不把整段文字丢掉
+  function renderTex(tex, display) {
+    if (window.katex) {
+      try { return katex.renderToString(tex, { throwOnError: true, displayMode: display, output: 'html' }); }
+      catch { /* 回退原文 */ }
+    }
+    return '<code>' + esc(tex) + '</code>';
+  }
+  // 摘出代码块/行内代码和公式，返回 { text, codes, math }；代码原样包回 <code>/<pre>
+  function stashMath(text) {
+    const codes = [];
+    let t = String(text == null ? '' : text)
+      .replace(/```[\s\S]*?```/g, (m) => { codes.push(m); return K_CODE(codes.length - 1); })
+      .replace(/`[^`\n]*`/g, (m) => { codes.push(m); return K_CODE(codes.length - 1); });
+    const math = [];
+    const add = (tex, display) => { math.push(renderTex(tex.trim(), display)); return K_MATH(math.length - 1); };
+    // 独立公式：$$...$$、\[...\]；行内公式：$...$、\(...\)。不闭合的 $ 不会被匹配，货币文本不误判
+    t = t
+      .replace(/\$\$([\s\S]+?)\$\$/g, (_, x) => add(x, true))
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_, x) => add(x, true))
+      .replace(/\$([^\$\s][^\$]*?)\$/g, (_, x) => add(x, false))
+      .replace(/\\\(([^\\]*?)\\\)/g, (_, x) => add(x, false));
+    return { text: t, codes, math };
+  }
+  function restoreCode(raw) {
+    if (raw.startsWith('```')) {
+      const inner = esc(raw.replace(/^```[^\n]*\n?/, '').replace(/```\s*$/, ''));
+      return '<pre><code>' + inner + '</code></pre>';
+    }
+    return '<code>' + esc(raw.slice(1, -1)) + '</code>';
+  }
   function md(src) {
     const text = String(src == null ? '' : src);
-    if (window.marked && window.DOMPurify) {
-      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch { /* 退回纯文本 */ }
-    }
-    return text.split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
+    const plain = () => text.split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
+    if (!window.marked || !window.DOMPurify) return plain();
+    const { text: t, codes, math } = stashMath(text);
+    let html;
+    try { html = marked.parse(t, { breaks: true, gfm: true }); } catch { return plain(); }
+    html = html
+      .replace(/\u0001C(\d+)\u0002/g, (_, i) => restoreCode(codes[+i]))
+      .replace(/\u0001M(\d+)\u0002/g, (_, i) => math[+i]);
+    return DOMPurify.sanitize(html, SANITIZE_MATH);
+  }
+  // 问题、引用这类纯文字：只渲染公式，不跑 Markdown 结构
+  function mathInline(src) {
+    const { text: t, codes, math } = stashMath(String(src == null ? '' : src));
+    let html = esc(t)
+      .replace(/\u0001C(\d+)\u0002/g, (_, i) => '<code>' + esc(codes[+i].slice(1, -1)) + '</code>')
+      .replace(/\u0001M(\d+)\u0002/g, (_, i) => math[+i]);
+    return DOMPurify.sanitize(html, SANITIZE_MATH);
   }
 
   // ---------- 状态 ----------
@@ -790,7 +844,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     draw(v) {
       const src = String(v.svg || '');
       if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
-      const svg = DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] });
+      // 流式期间还没收到完整的 </svg>：先不画半截图，等完整内容到了再渲染
+      if (!/<\/svg\s*>/i.test(src)) return '';
+      // 先用宽容的 HTML 容器解析（模型漏转义 & 这类也能兜住），再交 DOMPurify；清洗策略不放宽：
+      // 脚本、外部资源、style、image、foreignObject、事件属性仍由下面的 profile 和 hooks 去掉
+      const tpl = document.createElement('template');
+      tpl.innerHTML = src;
+      const svg = DOMPurify.sanitize(tpl.innerHTML, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] });
       return '<div class="dw">' + svg + '</div>';
     },
     formula(v) {
@@ -1160,7 +1220,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const ICON_RETELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7.5L7 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="M14.9 11.3a2.9 2.9 0 1 1-1-2.4M14.3 7.1l-.4 1.8 1.8.4"/></svg>';
   const iconKeep = (on) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4-6 4V4.5a1 1 0 0 1 1-1z"/><path class="k-plus" d="' + (on ? 'M9 10.2l2.2 2.2 4-4.2' : 'M12 7v6.5M8.75 10.25h6.5') + '"/></svg>';
   // 给一步步的图记上是哪个回答的第几块：页面重画后还翻在那一页。
-  // class 后面跟什么都认（layer、says……）：以前只认 layer，话画在图里的一步步的图一重画（比如点「问 Claude」）就跳回第一页
+  // class 后面跟什么都认（layer、says……）：以前只认 layer，话画在图里的一步步的图一重画（比如点「问 AI」）就跳回第一页
   const keySteps = (h, key) => h.replace(/<div class="st(?: [^"]*)?">/, (m) => m.slice(0, -1) + ' data-key="' + esc(key) + '">');
   const keyedBlockHTML = (b, key) => (b && b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b, key), key) : blockHTML(b, key));
   function qaHTML(qa) {
@@ -1179,7 +1239,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
-    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
+    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + mathInline(qa.q) + '</div>' +
       '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
@@ -1267,7 +1327,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const an = anchorOf(t);
     if (!an) return '<p class="hint">找不到这一页。<button type="button" class="linkish" data-go="">回到开头</button></p>';
     const src = qaById(an.qa);
-    return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(an.text) + '</div><p class="hint">' + (src ? '出自「' + esc(short(src.q, 40)) + '」的回答 · ' : '') +
+    return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + mathInline(an.text) + '</div><p class="hint">' + (src ? '出自「' + esc(short(src.q, 40)) + '」的回答 · ' : '') +
       '<button type="button" class="linkish" data-back="' + esc(t) + '">回到原文</button>' + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + delHTML(t, ' · ') : '') + '</p></section>';
   }
   // 删掉一条备注的按钮。正在回答的那条不给删
@@ -1284,7 +1344,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const btns = (count > 1 ? '<span>' + count + ' 条问答</span>' : '<span></span>') +
       (draft && !pend ? '<button type="button" class="linkish" data-cancel>取消</button>' : qs.length ? '<span class="card-acts">' + cpickHTML(n.t, 'cpick') + delHTML(n.t) + '</span>' : '');
     return '<div class="card' + (S.active === n.t ? ' on' : '') + '" data-t="' + esc(n.t) + '" data-qa="' + esc(n.anchor.qa) + '"' + tagAttr(n.t) + (qs.length ? ' title="点一下展开成整页"' : '') + '>' +
-      '<div class="card-quote">' + esc(n.anchor.text) + '</div>' +
+      '<div class="card-quote">' + mathInline(n.anchor.text) + '</div>' +
       (body ? '<div class="card-body">' + body + '</div>' : '') +
       '<div class="card-foot"><textarea class="card-input" rows="1" data-t="' + esc(n.t) + '" placeholder="' + (count ? '追问…' : '想问这段什么？') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
       '<div class="card-btns">' + btns + '</div></div></div>';
@@ -1355,6 +1415,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     el.innerHTML = pendingInner();
     fixDrawings(el);
     applySteps(el);
+    anchorBgs(el);
     if (!el.closest('.card') && atBottom) box.scrollTop = box.scrollHeight;
     renderComposer();
   }
@@ -1393,7 +1454,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   function activate(t) {
     S.active = t || null;
     document.querySelectorAll('#rail .card').forEach((c) => c.classList.toggle('on', c.dataset.t === S.active));
-    document.querySelectorAll('#main .cm').forEach((s) => s.classList.toggle('on', s.dataset.t === S.active));
+    document.querySelectorAll('#main .cm').forEach((s) => {
+      const on = s.dataset.t === S.active;
+      s.classList.toggle('on', on);
+      const text = s.parentElement;
+      if (text && text.tagName === 'text') text.querySelectorAll(':scope > rect.cm-bg').forEach((r) => r.classList.toggle('on', on));
+    });
     layoutRail();
   }
   // 还没问出去的空备注，点到别处就不要了
@@ -1815,6 +1881,28 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const r = locate(full, n.anchor);
       if (r) wrapRange(root, r[0], r[1], (svg) => { const el = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('span'); el.setAttribute('class', 'cm' + (S.active === n.t ? ' on' : '')); el.dataset.t = n.t; if (colorOf(n.t)) el.dataset.tag = colorOf(n.t); return el; });
     }
+    anchorBgs(root);
+  }
+  // 图里被追问的 tspan.cm：按它的包围盒在字下面插一块圆角 rect.cm-bg 垫底（插在 text 最前面，不会盖住字）
+  function anchorBgs(root) {
+    root.querySelectorAll('tspan.cm').forEach((tsp) => {
+      if (tsp.dataset.bg) return;
+      const text = tsp.parentElement;
+      if (!text || text.tagName !== 'text') return;
+      let b;
+      try { b = tsp.getBBox(); } catch { return; }
+      if (!b || (b.width <= 0 && b.height <= 0)) return;
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      const pad = 3;
+      rect.setAttribute('x', (b.x - pad).toFixed(2));
+      rect.setAttribute('y', (b.y - pad).toFixed(2));
+      rect.setAttribute('width', (b.width + pad * 2).toFixed(2));
+      rect.setAttribute('height', (b.height + pad * 2).toFixed(2));
+      rect.setAttribute('rx', 4);
+      rect.setAttribute('class', 'cm-bg' + (tsp.classList.contains('on') ? ' on' : ''));
+      text.insertBefore(rect, text.firstChild);
+      tsp.dataset.bg = '1';
+    });
   }
   function selectionInfo() {
     const sel = window.getSelection();
@@ -1829,7 +1917,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Claude</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 AI</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -1844,7 +1932,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (info) showBar(info, info.rect);
     else hideBar();
   }
-  // 选中一段问 Claude：侧栏出一张新备注卡片，在卡片里问
+  // 选中一段问 AI：侧栏出一张新备注卡片，在卡片里问
   // 选中的范围去掉两头的空白
   function trimRange(full, start, end) {
     let a = Math.min(start, end);
@@ -1979,13 +2067,32 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const m = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(el.getAttribute('data-step'));
       if (m) el.classList.toggle('st-off', k + 1 < +m[1] || (m[2] != null && k + 1 > +m[2]));
     });
-    // 图里的话标着 data-say="3"：第 3 页出来，翻过去以后变淡
-    st.querySelectorAll('.st-pic [data-say]').forEach((el) => {
-      const n = parseInt(el.getAttribute('data-say'), 10);
-      if (!n) return;
-      el.classList.toggle('st-off', k + 1 < n);
-      el.classList.toggle('st-said', k + 1 > n);
-    });
+    // 图里的话标着 data-say="3" 或 "2-3"：第 3 页（2 到 3 页）出来，翻过去以后变淡。
+    // 前页的话和当前页的话位置叠在一起（宽、高交集都 >3px）就把前页那句藏起来，不叠字；不叠的保持变淡。
+    const sayEls = [...st.querySelectorAll('.st-pic [data-say]')];
+    const sayRange = (el) => {
+      const m = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(el.getAttribute('data-say') || '');
+      return m ? { a: +m[1], b: m[2] != null ? +m[2] : +m[1] } : null;
+    };
+    const curPage = k + 1;
+    const said = [];
+    for (const el of sayEls) {
+      const r = sayRange(el);
+      if (!r) continue;
+      el.classList.remove('st-off', 'st-said');
+      if (curPage < r.a) el.classList.add('st-off');
+      else if (curPage > r.b) { el.classList.add('st-said'); said.push(el); }
+    }
+    const cur = sayEls.filter((el) => { const r = sayRange(el); return r && curPage >= r.a && curPage <= r.b; });
+    for (const s of said) {
+      const sb = s.getBoundingClientRect();
+      const hit = cur.some((c) => {
+        const cb = c.getBoundingClientRect();
+        return Math.min(sb.right, cb.right) - Math.max(sb.left, cb.left) > 3 &&
+          Math.min(sb.bottom, cb.bottom) - Math.max(sb.top, cb.top) > 3;
+      });
+      if (hit) { s.classList.remove('st-said'); s.classList.add('st-off'); }
+    }
     if (st.dataset.key) S.stepAt[st.dataset.key] = k;
     if (!quiet) layoutRail();
   }
@@ -2259,7 +2366,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       collection: (col) => ({ orderBy: (order) => ({ onSnapshot: (cb) => { const s = { key: col, order, cb, sig: null, seq: 0 }; subs.add(s); fire(s); } }) }),
     };
     const files = { read: (name) => call('api/file?name=' + q(name)) };
-    // 问 Claude：服务转给本机的 claude -p，一行一行流回来
+    // 问 AI：服务转给本机选定的命令行 AI，一行一行流回来
     async function sample(turns, opts) {
       opts = opts || {};
       const aborted = () => !!(opts.signal && opts.signal.aborted);

@@ -297,7 +297,8 @@ async function newTopic(req, res) {
   };
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
-  prepareTopic(dir, q).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
+  // 开题先挂起：首答开始后压住，首答结束再放行；一直没人问，过空闲时间自己开题（见 PENDING_PREPARES）
+  schedulePrepare(dir, q);
   return json(res, 200, { slug });
 }
 
@@ -308,17 +309,56 @@ async function newTopic(req, res) {
 function deleteTopic(res, slug) {
   slug = String(slug ?? '');
   const dir = path.join(ROOT, slug);
-  if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
-  if (readJson(path.join(dir, 'topic.json'))?.course) return json(res, 409, { error: 'course' });
+  const topicJson = path.join(dir, 'topic.json');
+  if (!SLUG.test(slug) || !fs.existsSync(topicJson)) return json(res, 404, { error: 'not_found' });
+  if (readJson(topicJson)?.course) return json(res, 409, { error: 'course' });
+  // 先停掉正在给它开题、回答的 AI，再取消还没跑起来的开题任务
   for (const run of RUNS.get(dir) ?? []) run.kill();
+  cancelPrepare(dir);
+  // 先把 topic.json 改名为 .deleted.json：首页靠 topic.json 判断项目在不在，改名后立刻就不列了。
+  // Windows 上目录/文件刚被停掉的进程占用，直接挪目录会抛 EBUSY/EPERM；挪目录放到后台重试（见 moveDeleted）。
+  const deletedJson = path.join(dir, '.deleted.json');
+  try {
+    if (fs.existsSync(topicJson)) fs.renameSync(topicJson, deletedJson);
+  } catch (e) {
+    console.error(new Date().toISOString(), '删项目：topic.json 改名失败', slug, e?.code || e);
+    return json(res, 500, { error: 'delete' });
+  }
   const d = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const to = path.join(ROOT, '_deleted', stamp + '-' + slug);
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.renameSync(dir, to);
-  console.log(new Date().toISOString(), '删了项目', slug, '→', path.relative(ROOT, to));
+  moveDeleted(dir, to, slug).catch((e) => console.error(new Date().toISOString(), '删项目', slug, e));
   return json(res, 200, { ok: true });
+}
+
+// 后台把删掉的项目挪进 _deleted/<时间戳>-<slug>。占用（EBUSY/EPERM/EACCES）每 500ms 重试、最多 60 秒；
+// 挪好后把 .deleted.json 改名回 topic.json，保留原来「挪回数据目录即可恢复」的撤销办法。
+// 一直挪不出去时把 topic.json 名字改回去，别让项目卡在「首页看不到、目录还在」。
+async function moveDeleted(dir, to, slug) {
+  const deadline = Date.now() + 60000;
+  let lastErr = null;
+  while (Date.now() < deadline) {
+    try {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(dir, to);
+      const old = path.join(to, '.deleted.json');
+      const back = path.join(to, 'topic.json');
+      if (fs.existsSync(old)) fs.renameSync(old, back);
+      console.log(new Date().toISOString(), '删了项目', slug, '→', path.relative(ROOT, to));
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) { await sleep(500); continue; }
+      break;
+    }
+  }
+  console.error(new Date().toISOString(), '删项目：后台挪目录失败', slug, lastErr?.code || lastErr?.message || lastErr);
+  try {
+    const old = path.join(dir, '.deleted.json');
+    const back = path.join(dir, 'topic.json');
+    if (fs.existsSync(old) && !fs.existsSync(back)) fs.renameSync(old, back);
+  } catch { /* 改不回去也没办法 */ }
 }
 
 function learner() {
@@ -492,6 +532,8 @@ async function ask(req, res, dir) {
 
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
   const send = (o) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+  // 首答开始：压住开题，等这一轮回答结束（成功/失败/取消）再放行，两条引擎进程不抢跑
+  holdPrepare(dir);
   const run = runAgent({
     prompt: flatten(turns),
     cwd: dir,
@@ -503,6 +545,7 @@ async function ask(req, res, dir) {
   // 学习者点了「停止」或关了页面
   res.on('close', () => run.kill());
   const r = await run.done;
+  releasePrepare(dir);
   if (res.destroyed || res.writableEnded) return;
   res.end(JSON.stringify(r.error ? { error: r.error, message: r.message, text: r.text } : { done: true, text: r.text, model: r.model }) + '\n');
 }
@@ -570,8 +613,9 @@ function sourceDirs(cwd) {
   }
   return [...out].slice(0, 8);
 }
-// 从 Claude Code 里启动时会带上这些，传给子进程会让它以为自己是嵌套会话
-const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT'];
+// 从 Claude Code 里启动时会带上这些，传给子进程会让它以为自己是嵌套会话。
+// 注意不清理 CLAUDE_EFFORT：它是当前会话的思考力度，子进程该跟着继承。
+const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID'];
 
 // claude 在哪：先用 settings.json 里的 claudePath，再依次找 PATH 和各平台的常见安装位置。
 // Windows 上要的是 claude.exe；.cmd/.bat 得经 cmd.exe 才跑得起来
@@ -600,6 +644,40 @@ function claudeCli() {
 
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
+
+// 开题排队：新项目建好先挂起，不立刻起 AI；首答开始后压住开题，首答结束（成功/失败/取消）再放行；
+// 一直没人问，过空闲时间自己开题。空闲时间默认 20 秒，可用 VIBE_LEARNING_PREPARE_IDLE_MS 覆盖。
+// 删项目时一并取消待开题任务。
+const PREPARE_IDLE_MS = Number(process.env.VIBE_LEARNING_PREPARE_IDLE_MS) || 20000;
+const PENDING_PREPARES = new Map(); // dir -> { q, timer, released }
+function schedulePrepare(dir, q) {
+  const entry = { q, timer: null, released: false };
+  entry.timer = setTimeout(() => releasePrepare(dir, 'idle'), PREPARE_IDLE_MS);
+  PENDING_PREPARES.set(dir, entry);
+}
+// 页面开始提问：压住开题，等这一轮回答结束再放行
+function holdPrepare(dir) {
+  const e = PENDING_PREPARES.get(dir);
+  if (!e || e.released) return;
+  if (e.timer) { clearTimeout(e.timer); e.timer = null; }
+}
+// 首答结束（成功/失败/取消）：放行待开题；已放行的不重复起
+function releasePrepare(dir) {
+  const e = PENDING_PREPARES.get(dir);
+  if (!e || e.released) return;
+  e.released = true;
+  if (e.timer) { clearTimeout(e.timer); e.timer = null; }
+  PENDING_PREPARES.delete(dir);
+  prepareTopic(dir, e.q).catch((err) => console.error(new Date().toISOString(), '开题', path.basename(dir), err));
+}
+// 删项目：取消还没跑起来的开题任务
+function cancelPrepare(dir) {
+  const e = PENDING_PREPARES.get(dir);
+  if (!e) return;
+  if (e.timer) clearTimeout(e.timer);
+  PENDING_PREPARES.delete(dir);
+}
+
 function runAgent(opts) {
   const run = startAgent(opts);
   const set = RUNS.get(opts.cwd) ?? new Set();
@@ -1073,7 +1151,7 @@ function doubaoCli() {
 function startClaude({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
   // Claude Code 自己 settings.json 里的 env（自建网关的 ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN 就在这）：
-  // 加了 --safe-mode 之后它不再读这些配置，不补就会去打默认的官方地址
+  // 隔离启动时它不再读这些配置，不补就会去打默认的官方地址
   for (const [k, v] of Object.entries(claudeEnv())) if (typeof v === 'string' && !(k in env)) env[k] = v;
   // 数据目录 settings.json 里的 env 覆盖在上面：换网关、换模型不用动全局的 Claude Code
   for (const [k, v] of Object.entries(vlEnv())) if (typeof v === 'string') env[k] = v;
@@ -1084,9 +1162,10 @@ function startClaude({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => 
   const cli = claudeCli();
   const model = modelName();
   const effort = effortLevel();
+  // --setting-sources ''：不读用户全局的 settings.json、技能和 MCP 配置（Claude Code 2.1.156 起 --safe-mode 已被移除）
   const child = spawn(cli.file, [
     ...cli.pre,
-    '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
+    '-p', '--setting-sources', '', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
     '--model', model, ...(effort ? ['--effort', effort] : []), '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',

@@ -46,7 +46,7 @@ curl.exe -s --noproxy '*' -X POST -H "Content-Type: application/json" -H "Origin
 ## 怎么用（讲给他听）
 
 - 在首页写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
-- 哪一段没看懂，用鼠标选中它，点「问 Claude」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
+- 哪一段没看懂，用鼠标选中它，点「问 AI」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
 - 想看看自己懂没懂：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍，AI 会把他讲的画出来、帮他改对。改好的图能收进首页的「思维模型」。
 - 用的是他自己 Claude Code 的额度，每个回答用 Opus，比平时聊天花得多。学习记录只存在这台电脑的 `~/.vibe-learning/` 里。
 
@@ -82,6 +82,6 @@ Windows：重新下载这个仓库，覆盖 `$VL`（学习记录在 `~/.vibe-lea
 
 相对上游（只支持 Mac 的原版）改了这几处：
 
-- `serve.mjs`：打开浏览器按平台分派（Windows 走 `System32\cmd.exe /c start`，失败退到 `explorer.exe`）；结束进程在 Windows 上用 `taskkill /T /F` 的绝对路径（不依赖 PATH）；`claude` 改成自动定位（`settings.json` 的 `claudePath` → PATH → WinGet 链接目录 → WinGet 包目录），`.cmd`/`.bat` 经 `cmd.exe` 启动；把 `~/.claude/settings.json` 的 `env` 补进子进程（`--safe-mode` 不读它，不补会去打官方地址）。
+- `serve.mjs`：打开浏览器按平台分派（Windows 走 `System32\cmd.exe /c start`，失败退到 `explorer.exe`）；结束进程在 Windows 上用 `taskkill /T /F` 的绝对路径（不依赖 PATH）；`claude` 改成自动定位（`settings.json` 的 `claudePath` → PATH → WinGet 链接目录 → WinGet 包目录），`.cmd`/`.bat` 经 `cmd.exe` 启动；把 `~/.claude/settings.json` 的 `env` 补进子进程（`--setting-sources ''` 不读它，不补会去打官方地址）。
 - `setup.mjs`：加了 Windows 分支——生成静默启动器 `~/.vibe-learning/open.vbs`、桌面和开始菜单快捷方式、图标；Mac 那套 `.app` 逻辑原样保留。
 - `win/icon.ico`、`win/make-icon.ps1`：Windows 图标和生成它的脚本。

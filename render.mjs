@@ -32,6 +32,23 @@ export function codeRev() {
   return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'));
 }
 
+// 找本机的无头浏览器：环境变量 CHROME（或 BROWSER）优先；再按平台找常见安装位置。找不到返回 null。
+// check.mjs、e2e.mjs 共用这一份，行为一致。
+export function findBrowser() {
+  const env = process.env.CHROME || process.env.BROWSER;
+  if (env && fs.existsSync(env)) return env;
+  const win = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  const mac = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
+  const linux = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+  const list = process.platform === 'win32' ? win : process.platform === 'darwin' ? mac : [...linux, ...mac];
+  return list.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || null;
+}
+
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候
 const topicDirs = (root) => { try { return fs.readdirSync(root).filter((d) => SLUG.test(d) && fs.existsSync(path.join(root, d, 'topic.json'))); } catch { return []; } };
 function readQAs(root, slug) {
