@@ -11,7 +11,7 @@
 
 ```text
 [ 当前全局状态 ]: 🟢 IDLE（第一批 3.1–3.10 已完工并验收）
-[ 当前活动 Agent ]: 无（开发工程师 worktree: upstream-fixes-devengineer-20261216-170732）
+[ 当前活动 Agent ]: 无 (None)
 [ 当前锁定任务 ]: 上游 Issue/PR 调研结论落地（第一批 3.1–3.10 已完成；第二、三批未开工）
 [ 分支基线 ]: main
 [ 最近构建状态 ]: ✅ Pass（check.mjs 四视口 + 临时服务 E2E 实测通过）
@@ -55,7 +55,7 @@
 - **验证了什么**：
   - `node --check`：serve.mjs、render.mjs、check.mjs、e2e.mjs、setup.mjs 全过；template.html 内联脚本 `new Function` 语法校验通过。
   - check.mjs 四视口（1500×900 / 1143×1000 / 2048×1100 / 390×844）全过；新检查在旧模板上全部复现失败（行内公式、坏公式回退、锚点色块、同位叠字），新代码通过。
-  - 临时数据目录 + 4188 端口假 CLI E2E：实际 argv 含 `--setting-sources` 和空字符串、不含 `--safe-mode`；`CLAUDE_EFFORT` 被继承；占用时删除立即 200、首页不列、释放后进 `_deleted/` 且 `topic.json` 命名恢复；无占用删除正常；空闲后自动开题、首答不重复开题。测完服务已停，临时目录待清理。
+  - 临时数据目录 + 4188 端口假 CLI E2E：实际 argv 含 `--setting-sources` 和空字符串、不含 `--safe-mode`；`CLAUDE_EFFORT` 被继承；占用时删除立即 200、首页不列、释放后进 `_deleted/` 且 `topic.json` 命名恢复；无占用删除正常；空闲后自动开题、首答不重复开题。测完服务已停，临时目录已清理。
 - **遗留与风险**：
   - 3.9 半截 SVG 门控只做了代码审查与正则确认，未在浏览器单独跑半截样例；未转义 `&` 与清洗策略由 check.mjs 用例覆盖。
   - 选中公式存的是渲染可见文字，不是原始 TeX；原文保留在 KaTeX 输出的 `<annotation encoding="application/x-tex">`。
