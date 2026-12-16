@@ -1,0 +1,23 @@
+{
+  "engine": "agy",
+  "model": "(默认)",
+  "http": 200,
+  "totalSec": 95.6,
+  "firstDeltaSec": 84.6,
+  "firstStatusSec": null,
+  "statuses": [],
+  "jsonLines": 3,
+  "validJsonLines": 3,
+  "badJsonLines": 0,
+  "chars": 7136,
+  "done": {
+    "model": "",
+    "len": 7136
+  },
+  "errors": [],
+  "stats": [
+    "text(49字)",
+    "view/steps 标题=为什么生饺子沉底、熟饺子浮起 块=svgsteps4 总长=6940 <text>=26 data-step=7 data-say=4",
+    "text(104字)"
+  ]
+}

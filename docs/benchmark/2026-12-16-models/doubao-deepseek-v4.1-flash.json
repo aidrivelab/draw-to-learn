@@ -1,0 +1,23 @@
+{
+  "engine": "doubao",
+  "model": "(默认)",
+  "http": 200,
+  "totalSec": 163.4,
+  "firstDeltaSec": 151.6,
+  "firstStatusSec": null,
+  "statuses": [],
+  "jsonLines": 3,
+  "validJsonLines": 3,
+  "badJsonLines": 0,
+  "chars": 6827,
+  "done": {
+    "model": "doubao",
+    "len": 6827
+  },
+  "errors": [],
+  "stats": [
+    "text(97字)",
+    "view/steps 标题=饺子为什么先沉后浮 块=svgsteps4 总长=6646 <text>=27 data-step=5 data-say=0",
+    "text(42字)"
+  ]
+}

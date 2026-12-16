@@ -1,0 +1,23 @@
+{
+  "engine": "atomcode",
+  "model": "AtomGit-glm5.3-flash",
+  "http": 200,
+  "totalSec": 58.6,
+  "firstDeltaSec": 39.4,
+  "firstStatusSec": null,
+  "statuses": [],
+  "jsonLines": 3,
+  "validJsonLines": 3,
+  "badJsonLines": 0,
+  "chars": 2874,
+  "done": {
+    "model": "glm5.3-flash",
+    "len": 2874
+  },
+  "errors": [],
+  "stats": [
+    "text(77字)",
+    "view/draw 标题=饺子沉还是浮，看密度 块=svg 总长=2700 <text>=14 data-step=0 data-say=0",
+    "text(55字)"
+  ]
+}

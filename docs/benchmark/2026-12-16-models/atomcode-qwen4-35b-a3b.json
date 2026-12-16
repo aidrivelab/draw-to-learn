@@ -1,0 +1,26 @@
+{
+  "engine": "atomcode",
+  "model": "AtomGit-Qwen4-35B-A3B",
+  "http": 200,
+  "totalSec": 95,
+  "firstDeltaSec": 70.5,
+  "firstStatusSec": 40.6,
+  "statuses": [
+    "在查资料",
+    "在读 topic.json"
+  ],
+  "jsonLines": 3,
+  "validJsonLines": 3,
+  "badJsonLines": 0,
+  "chars": 5290,
+  "done": {
+    "model": "Qwen4-35B-A3B",
+    "len": 5290
+  },
+  "errors": [],
+  "stats": [
+    "text(86字)",
+    "view/steps 标题=饺子在水里受到的两个力，以及它为什么越煮越「松」 块=svgsteps5 总长=5068 <text>=27 data-step=10 data-say=0",
+    "text(94字)"
+  ]
+}
